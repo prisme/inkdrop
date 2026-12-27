@@ -1,0 +1,21 @@
+# Cloudflare Workers static assets headers (web/_headers).
+# HTML, JS and the generated shader JSON must revalidate (cache: no-store fetch as well);
+# big immutable-ish payloads can be cached by the edge and the phone.
+
+/index.html
+  Cache-Control: no-cache
+
+/*.js
+  Cache-Control: no-cache
+
+/shaders/*
+  Cache-Control: no-cache
+
+/dsp.wasm
+  Cache-Control: public, max-age=3600
+
+/songs/*
+  Cache-Control: public, max-age=86400
+
+/vendor/*
+  Cache-Control: public, max-age=86400

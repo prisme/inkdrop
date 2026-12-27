@@ -12,12 +12,17 @@
     "vgpu:frames": "node tools/vgpu_audio_frames.mjs samples/beat-loop.wav --shader reactor --out preview/frames",
     "vgpu:scenes": "node tools/vgpu_render.mjs --write",
     "vgpu:modes": "node tools/vgpu_modes_sheet.mjs",
-    "analyze": "node tools/analyze_track.mjs"
+    "analyze": "node tools/analyze_track.mjs",
+    "songs": "python3 tools/make_song_presets.py",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@vgpu/wgsl": "^0.7.1",
     "pngjs": "^7.0.0",
     "realtime-bpm-analyzer": "^6.3.1",
     "vgpu": "^0.7.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }
