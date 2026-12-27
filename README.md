@@ -234,6 +234,13 @@ audio-reactive-webgpu/
   docs/                       captures WebGPU (navigateur)
 ```
 
+## Versionnage (git)
+
+Un commit par étape, message en français au format `type: résumé` (`feat:`, `fix:`, `docs:`, `chore:`),
+corps facultatif qui rappelle ce qui a été vérifié. Avant chaque commit : `./build.sh` doit passer
+(16 tests Blood, smoke test wasm, parité vgpu ↔ CPU) ; `node_modules/`, `.blood/` et les logs ne
+sont pas versionnés.
+
 ## Références
 
 - Blood : https://blood-lang.org · https://github.com/anomalyco/blood · skill agent : `skills/blood/SKILL.md`
