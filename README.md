@@ -1,17 +1,40 @@
-# Audio Reactor — shader audio-réactif WebGPU, DSP en Blood
+# Démo audio-réactive WebGPU — 5 scènes demoscene, DSP en Blood
 
-Spike vertical : un **shader WGSL audio-réactif rendu en WebGPU**, dont les paramètres d'uniform
-sont écrits chaque frame par un **analyseur spectral compilé depuis Blood en WebAssembly** et par
-un **tempo tracker léger** (BPM, phase de beat, phase de mesure).
+Une **librairie de 5 scènes WGSL audio-réactives** rendues en WebGPU, pilotées chaque frame par un
+**analyseur spectral compilé depuis Blood en WebAssembly** et un **tempo tracker léger** (BPM, phase
+de beat, phase de mesure). Les scènes sont des classiques de la demoscene — copper bars Amiga,
+tunnel 90s, rotozoomer, métaballes — écrits dans le sous-ensemble WGSL que `pkg/shader` sait aussi
+rendre sur CPU, donc testables sans GPU.
 
-![Audio Reactor, mode rings](docs/shot-rings.png)
+![Les 5 scènes : 3 états (silence, drop, mode 1) par scène](preview/contact-sheet.png)
 
-*Démo live (1440×900, Apple M4 / `apple metal-3`) : les 10 meters en bas à gauche — 7 features du
-wasm Blood + tempo/phase/bar du tempo tracker — pilotent les anneaux, le halo et l'anneau de choc.*
+*Planche contact (référence CPU, 360×224) : `copper_bars`, `metaballs`, `reactor`, `rotozoom`,
+`tunnel` — colonnes silence · drop · mode 1.*
 
-| strands | vortex |
+| scène | capture live (navigateur, démo) |
 | --- | --- |
-| ![strands](docs/shot-strands.png) | ![vortex](docs/shot-vortex.png) |
+| reactor | ![reactor](docs/shot-reactor.png) |
+| copper_bars | ![copper_bars](docs/shot-copper_bars.png) |
+| tunnel | ![tunnel](docs/shot-tunnel.png) |
+| rotozoom | ![rotozoom](docs/shot-rotozoom.png) |
+| metaballs | ![metaballs](docs/shot-metaballs.png) |
+
+## La librairie — 5 scènes, un seul contrat
+
+`src/shaders/catalog.blood` ordonne la galerie ; chaque scène est un fichier Blood avec son WGSL
+en chaîne brute et ses annotations de contrôles. Toutes partagent le **même `Params` de 112 o** :
+10 moniteurs audio, puis `gain`, `mode` (3 options), `warp`, `hot`, `cold`, `abyss`.
+
+| id | scène | modes | référence demoscene | ce qui réagit à quoi |
+| --- | --- | --- | --- | --- |
+| `reactor` | Audio Reactor | rings · strands · vortex | réacteur/plasma des démos 90s | bass gonfle l'orbe, mid pousse les anneaux, treble fait claquer les éclats, beat allume, tempo/phase/bar → anneau de choc, pulse du cœur, drive, teinte par mesure |
+| `copper_bars` | Copper Bars | kefrens · raster · spectrum | **copper list Amiga** (OCS, 1986+) et **barres de Kefrens** (démos Amiga, cf. Kefrens — *Desert Dream*, 1993) | mid règle la hauteur du ruban, bass son amplitude, beat le saut ; `spectrum` = 16 barres à lobes bass/mid/treble + reflet ; `raster` = barres horizontales dérivantes |
+| `tunnel` | Tunnel | checker · neon · plasma | tunnel pseudo-3D des démos PC 1990–93 | twist corkscrew ∝ bass, vitesse ∝ mid + drive, treble allume la grille, phase → saut de profondeur + anneau de choc |
+| `rotozoom` | Rotozoom | checker · plasma · rings | **Second Reality** (Future Crew, Assembly 1993) et son rotozoomer | bass → vitesse de rotation + zoom, beat → punch de zoom, treble → arêtes des cases, bar → quart de tour |
+| `metaballs` | Metaballs | chrome · lava · contour | métaballes 2D des démos 90s | 5 balles en orbite : bass/mid/treble gonflent leurs rayons, beat pulse, bar → phase d'orbite, phase → cœur |
+
+Chaque scène ajoute sa signature culinaire : scanlines + vignette + grain, palettes cuivre
+(`#ff7a1f` / `#ffe6b0`), néon rose/cyan, rouge/bleu Second Reality, chrome cyan/rose.
 
 ## Pipeline
 
@@ -24,7 +47,7 @@ AudioWorklet (1024 f32, 21 ms)              Blood → wasm32 (web/dsp.wasm, 30 K
                         └─► realtime-bpm-analyzer          │   web/tempo.js (PLL) : readings.bpmExact
                               (worklet, readings + kicks) ─┴─► + kicks → tempo, phase, bar (3 f32)
                                                                      │
-web/shader.json (généré par pkg/shader)                              ▼
+web/shaders/<id>.json (généré par pkg/shader)                         ▼
   layout {key,type,offset} + defaults + WGSL   Params uniform 112 o : 10 features aux offsets 0..36,
         │                                      puis gain, mode(u32), warp, hot, cold, abyss (UI)
         ▼                                              │
@@ -38,20 +61,28 @@ web/shader.json (généré par pkg/shader)                              ▼
 - **Bridge wasm** : `src/dsp/bridge.blood` — `ar_new(sr) -> handle`, `ar_push(handle, ptr, len)`,
   `ar_frame(handle, dt, ptr, len)`, `ar_reset`, `ar_free`. État dans un box `std.hot` ; pointeurs
   via `blood_alloc`. Aucun import : le module s'instancie avec `WebAssembly.instantiate(bytes, {})`.
-- **Shader** : `src/shaders/audio_reactor.blood` — WGSL conforme au contrat du paquet `shader`
+- **Shaders** : `src/shaders/*.blood` — WGSL conforme au contrat du paquet `shader`
   (`struct Params` annoté = schéma de contrôles, `shade(uv, px)`), corps dans le sous-ensemble
-  interprétable CPU (aucune boucle, aucun tableau) → mêmes images en référence CPU headless.
+  interprétable CPU (aucune boucle de programme, aucun tableau ; `fbm` du prélude seulement pour
+  le plasma de rotozoom) → mêmes images en référence CPU headless.
+- **Générateur** : `src/tools/gen.blood` (`blood run ar.gen.main`) boucle sur le catalogue, valide
+  chaque WGSL, écrit `web/shaders/<id>.json`, `<id>.wgsl`, le manifeste `index.json` (id, nom,
+  à-propos, libellés des modes, taille) et 3 rendus CPU par scène (`preview/cpu/<id>-{silence,drop,rich}.ppm`).
+  Un WGSL rejeté n'arrête pas les autres : le générateur sort en code 1 à la fin.
 - **Tempo / phase** : `web/tempo.js` (`TempoTracker`, PLL partagé navigateur/Node) + bibliothèque
   **realtime-bpm-analyzer 6.3.1** (Apache-2.0, zéro dépendance, vendorée dans `web/vendor/`).
   Elle écoute le même tap mono et émet `reading` (`bpm`, `bpmExact`, `confidence`) et `kick`
   (marqueurs de beat horodatés sur l'horloge AudioContext) ; le PLL avance `phase` au tempo et la
   recale sur chaque kick (repli : feature `beat` du wasm si pas de kick). Sorties : `tempo` =
   `(bpm − 60)/120` borné 0..1 (0 = pas de tempo), `phase` 0..1 (0 sur le beat), `bar` 0..1 (4/4).
-- **Hôte web** : `web/index.html`, `web/app.js`, `web/tap-worklet.js` — sources Démo (synthé Web
-  Audio : kick 4-on-floor, hats, basse saw, pad), Micro, Fichier (`decodeAudioData` + boucle
-  `AudioBufferSourceNode`), mute, 3 modes, sliders gain/warp. `window.__ar` expose l'état
-  (`snapshot()`, `setParam()`, `pump()`, `startFile()`), dont `bpm`, `bpmExact`, `bpmConfidence`,
-  `bpmState`, `libraryKicks`.
+- **Hôte web (galerie)** : `web/index.html`, `web/app.js`, `web/tap-worklet.js` — sélecteur de
+  **scène** (5 boutons) à côté des sources Démo (synthé Web Audio : kick 4-on-floor, hats, basse
+  saw, pad), Micro, Fichier (`decodeAudioData` + boucle `AudioBufferSourceNode`), mute.
+  Changer de scène recharge `shaders/<id>.json`, reconstruit pipeline + buffer d'uniform + bind
+  group **sans couper l'audio** (le wasm et le tracker continuent), relabellise les modes
+  (`kefrens/raster/spectrum`…), affiche l'à-propos et le layout réel. `?scene=tunnel` à l'URL.
+  `window.__ar` expose l'état (`snapshot()`, `setParam()`, `selectScene()`, `scenes()`, `pump()`,
+  `startFile()`), dont `scene`, `bpm`, `bpmExact`, `bpmConfidence`, `bpmState`, `libraryKicks`.
 
 ## Démarrer
 
@@ -60,26 +91,27 @@ puis `export PATH="$HOME/.blood/bin:$PATH"`), `wasm-ld` (`brew install lld`), No
 Xcode CLT.
 
 ```sh
-./build.sh                      # check + 16 tests + génération shader + wasm + smoke test Node + parité vgpu
+./build.sh                      # check + 13 tests + 5 scènes générées + wasm + smoke Node + parité vgpu 15/15
 python3 -m http.server 8791 --directory web
 # ouvrir http://127.0.0.1:8791/ dans Chrome/Edge 113+ ou Safari 26+ (WebGPU)
-# cliquer « Démo » (1er clic = démarrage de l'AudioContext ; « Son » coupe la sortie)
+# cliquer « Démo » (1er clic = démarrage de l'AudioContext ; « Son » coupe la sortie), puis une scène
 ```
 
 `./build.sh` enchaîne :
 
 | étape | commande | résultat |
 | --- | --- | --- |
-| vérif + tests | `blood check`, `blood test` | 16 tests : analyseur (isolation des bandes, gate, beat, flux, reset) + contrat shader (offsets, 10 features, tempo/phase/bar) + rendus CPU |
-| artefacts shader | `blood run ar.gen.main` | `web/shader.json` (layout + défauts + WGSL assemblé), `web/shader.wgsl`, `preview/*.ppm` |
+| vérif + tests | `blood check`, `blood test` | **13 tests** : 10 analyseur (isolation des bandes, gate, beat, flux, reset) + 3 contrat librairie (chaque scène charge, 16 params/112 o, 3 modes distincts, réagit à tempo/phase/bar, déterministe) |
+| artefacts scènes | `blood run ar.gen.main` | `web/shaders/*.json` + `*.wgsl` + `index.json` (5 scènes, 0 rejetées), `preview/cpu/*.ppm` (15) |
 | module wasm | `blood build ar.bridge.ar_root --target wasm32-unknown-unknown --emit cdylib -o web/dsp.wasm` | 30 Ko, zéro import |
 | smoke test Node | `node tools/wasm_smoke.mjs` | 8 vérifications sur le même ABI que le navigateur |
-| previews | `python3 tools/ppm2png.py preview` | PNG + planche contact (les rendus CPU) |
-| **GPU headless (vgpu)** | `node tools/vgpu_render.mjs` | Dawn rend `web/shader.wgsl` et compare aux images CPU : 5/5 presets, écart max 1/255 |
+| previews | `python3 tools/ppm2png.py preview/cpu` | PNG + `preview/contact-sheet.png` (3×5) |
+| **GPU headless (vgpu)** | `node tools/vgpu_render.mjs` | Dawn rend les 15 états et compare à la référence CPU : 15/15, max 1/255 |
 | diagnostic | `blood run ar.probe.main` | table des features pour sinus 60 Hz → 5 kHz, burst, silence |
 
 Autres outils : `tools/make_test_wav.py` (boucle 120 BPM 4 s en `samples/beat-loop.wav`, sans
-ffmpeg), `tools/png_probe.py` (sonde de pixels PNG, stdlib).
+ffmpeg), `tools/png_probe.py` (sonde de pixels PNG, stdlib), `tools/analyze_track.mjs` (analyse de
+morceaux, voir plus bas).
 
 ## Contrat entre les trois mondes
 
@@ -96,8 +128,9 @@ Les **10 premiers champs** de `Params` sont les features audio : 7 écrites par 
 | | | bar | 36 |
 
 …puis `gain` 40, `mode` (u32) 44, `warp` 48, `hot` 64, `cold` 80, `abyss` 96 → **112 octets**.
-`src/tools/contract_tests.blood` échoue si l'ordre, les types ou les offsets changent ;
-`ar.gen.main` refuse un WGSL hors sous-ensemble CPU ou avec une annotation invalide.
+`src/tools/contract_tests.blood` boucle sur `ar.shaders.count()` et échoue si **une** scène
+s'écarte de ce contrat (ordre, types, offsets, 3 options de mode) ; `ar.gen.main` refuse un WGSL
+hors sous-ensemble CPU ou avec une annotation invalide.
 
 ## Tempo / phase (léger) — realtime-bpm-analyzer + PLL
 
@@ -109,18 +142,38 @@ Les **10 premiers champs** de `Params` sont les features audio : 7 écrites par 
   `(audioNow − contextTime) · bpmExact/60` (correction proportionnelle, erreurs > 0,25 de cycle
   ignorées : mauvais mètre half/double). Sans kick de la lib, la feature `beat` du wasm sert de
   marqueur. `bar = (beats + phase) / 4` (4/4). Reset au Stop (`tempo/phase/bar = 0`).
-- **Dans le shader** : `lock = smoothstep(0, 0.06, tempo)` ; `pulse = pow(½ + ½cos(phase·τ), 4)`
-  ouvre le cœur sur le beat ; **anneau de choc** `exp(−|r − (core + 0.05 + 0.44·phase)|·42) ·
-  (1 − phase)` qui s'expand du cœur à chaque beat ; `drive = 1 + (tempo − 0.5)·0.9·lock` module la
-  vitesse des anneaux/rayons/bras ; `hue` des anneaux tourne de `2π·bar` par mesure.
+- **Dans les shaders** : `lock = smoothstep(0, 0.06, tempo)` ; `pulse = pow(½ + ½cos(phase·τ), 4)`
+  ouvre le cœur sur le beat ; **anneau de choc** (reactor, tunnel) qui s'expand à chaque beat ;
+  `drive = 1 + (tempo − 0.5)·0.9·lock` module la vitesse (anneaux, tunnel, rotozoom, orbites) ;
+  `bar` tourne la teinte des anneaux, le quart de tour du rotozoom, la phase d'orbite des métaballes.
 - **Vérifié** : démo (122 BPM programmé) → `bpm 120–121`, `bpmExact ≈ 121.2`, `confidence 0.71`,
   `bpmState locked`, `libraryKicks true` ; WAV 120 BPM (`samples/beat-loop.wav`) → `bpm 120`,
-  `bpmExact 120.02`, `confidence 0.95` après ~3 s ; Stop → `bpm 0`, `tempo/phase/bar = 0` ;
-  offline (`analyzeChannelData` dans `tools/vgpu_audio_frames.mjs`) → `120 / 120.02 / 0.95`, phase
-  qui boucle en 0,5 s ; parité vgpu ↔ CPU toujours 0.000/255 (max 1).
+  `bpmExact 120.02`, `confidence 0.95` ; Stop → `bpm 0`, `tempo/phase/bar = 0` ; 8 morceaux réels
+  → voir ci-dessous ; parité vgpu ↔ CPU 15/15 (max 1/255).
 - **Limites connues** : gamme par défaut 90–180 BPM (hors gamme → demi/double) ; pas de downbeat
   (le 1 de la mesure n'est pas détecté, `bar` est un compteur 4/4 arbitraire) ; `confidence` nulle
   hors gamme mesurée ; le worklet de la lib ajoute ~200 Ko à charger.
+
+## Tests sur morceaux (Dustempo & co, disque Satechi 2T)
+
+`tools/analyze_track.mjs` fait tourner **la même chaîne** (wasm + realtime-bpm-analyzer) sur des
+WAV : lecture de tempo, onsets, features moyennes, et `gridR` = concentration des onsets sur la
+grille du BPM détecté (1 = tout sur le beat, ~0 = hors grille).
+
+| morceau | bpm | conf | gridR | style | scènes retenues |
+| --- | ---: | ---: | ---: | --- | --- |
+| `dustempo` (Cycle of Sound) | 120 | 0.91 | 0.10 | techno/house dense | `tunnel`·checker, `reactor`·strands, `copper_bars`·spectrum |
+| `alyotis_dustempo` (remix) | 120 | 0.95 | **0.30** | remix 4/4 très net | `rotozoom`·checker |
+| `fingertrips` (Caustic Window) | 118 | 0.90 | 0.11 | breakbeat IDM brillant | `metaballs`·chrome |
+| `pepe bradock` — homo sandwichus | 124 | 0.91 | 0.18 | house | `copper_bars`·kefrens |
+| `sculpture` — Plastic Infinite | 109 | 0.70 | 0.05 | expérimental/bruit | `tunnel`·plasma |
+| `kaneel` | 160 | 0.79 | 0.16 | IDM rapide (double-time ?) | `rotozoom`·plasma |
+| `mind_against` (mix RA482) | 122 | 0.86 | 0.24 | techno mélodique | `reactor`·rings |
+
+Détail, fenêtres, planches 4×4 (`preview/tracks/*/sheet.png`) et recommandations par style :
+**[docs/tracks.md](docs/tracks.md)**. Constat principal : le tempo ne décroche sur aucun des 8
+morceaux (0.70–0.95 de confiance) ; la feature `beat` du wasm est bavarde (~2–4 fronts par beat)
+donc le flash « beat » scintille sur les morceaux réels — le `pulse` calé sur `phase` reste net.
 
 ## Plug vgpu (Vercel Labs) — le GPU hors navigateur
 
@@ -130,39 +183,44 @@ rendre un shader, lire les pixels et les comparer dans un test — sans navigate
 d'écran (et sur Linux, sans GPU grâce à un renderer CPU). C'est exactement le chaînon manquant
 entre la référence CPU de `pkg/shader` et le host WebGPU maison.
 
-**Aucun WGSL adaptateur :** vgpu réfléchit `web/shader.wgsl` tel quel. Il réutilise le vertex
+**Aucun WGSL adaptateur :** vgpu réfléchit `web/shaders/<id>.wgsl` tel quel. Il réutilise le vertex
 stage `shader_vs` déclaré dans le module, on choisit `entry: { fragment: 'shader_fs' }`, et les
 deux uniforms se remplissent par leur nom : `set({ frame: {...}, params: { level, bass, …, hot } })`.
 
 ```sh
 npm install                                   # vgpu, @vgpu/wgsl, pngjs (≈ 99 Mo, node_modules ignoré)
 npx vgpu doctor                               # verdict JSON : adapter Dawn/Metal healthy
-npx vgpu check web/shader.wgsl                # validation + reflection (diagnostics: [])
-npm run vgpu:verify                           # GPU vs référence CPU des 5 presets
+npm run vgpu:check                            # vgpu check sur chaque web/shaders/*.wgsl
+npm run vgpu:verify                           # GPU vs référence CPU : 5 scènes × 3 états = 15 frames
+npm run vgpu:scenes                           # idem + écrit preview/vgpu/*.png
 npm run vgpu:frames                           # WAV → wasm Blood → 240 frames @ 60 fps → PNG
 ```
 
-- `tools/vgpu_render.mjs` — rend les 5 états de `ar.gen.main` (mêmes frame uniforms que
-  `render_cpu` : dpr 1, pointer 0.5/0.5, seed 0) sur une cible 480×300 et diffe contre
-  `preview/*.png` : **mean |Δ| 0.000/255, max 1/255, 0 % de pixels > 8** sur les 5 presets. Le
-  build échoue si l'écart moyen dépasse 2/255 (`--tol`). `--write` écrit `preview/vgpu/*.png`.
-  Intégré à `./build.sh` (sauté si `node_modules/vgpu` est absent).
-- `tools/vgpu_audio_frames.mjs` — rendu **offline audio-réactif** sans navigateur : lit
-  `samples/beat-loop.wav` (PCM 16 bits), pousse le PCM dans `web/dsp.wasm` (même ABI
-  `ar_push`/`ar_frame` que le host, 60 images/s), puis rend chaque frame avec vgpu. 240 frames en
-  quelques secondes → `preview/frames/frame-0XX.png` (1 sur 20) + `sheet.png` (planche 4×3) ;
-  imprime la timeline des features (pics : bass 0.91, mid 0.71, treble 0.42, beat 1.00) et y ajoute
-  le tempo : `analyzeChannelData` (realtime-bpm-analyzer/node) lit le WAV → `bpm 120 / exact 120.02
-  / conf 0.95`, `TempoTracker` (le même que le navigateur) produit tempo/phase/bar par frame.
-  `--mode 1|2`, `--every N`.
+- `tools/vgpu_render.mjs` — pour chaque scène du manifeste, rend les 3 états de `ar.gen.main`
+  (`silence`, `drop`, `rich` mode 1 ; mêmes frame uniforms que `render_cpu` : dpr 1, pointer
+  0.5/0.5, seed 0) sur une cible 360×224 et diffe contre `preview/cpu/<id>-<état>.png` :
+  **15/15, mean |Δ| ≤ 0.001/255, max 1/255** (2 pixels isolés à 57 et 65 sur 80 640). Le build
+  échoue si l'écart moyen dépasse 2/255 (`--tol`). `--write` écrit `preview/vgpu/*.png`,
+  `--shader <id>` restreint à une scène.
+- `tools/vgpu_audio_frames.mjs` — rendu **offline audio-réactif** sans navigateur : lit un WAV
+  (PCM 16 bits), pousse le PCM dans `web/dsp.wasm` (même ABI `ar_push`/`ar_frame` que le host,
+  60 images/s), puis rend chaque frame avec vgpu (1440 frames en ~2 s). Options : `--shader <id>`
+  (défaut `reactor`), `--mode 0|1|2`, `--every N`, `--from <s>`, `--length <s>`, `--out <dir>`
+  (défaut `preview/frames`). Imprime la timeline des features, les pics et les moyennes de la
+  fenêtre ; y ajoute le tempo : `analyzeChannelData` (realtime-bpm-analyzer/node) lit le WAV →
+  `bpm 120 / exact 120.02 / conf 0.95`, `TempoTracker` (le même que le navigateur) produit
+  tempo/phase/bar par frame.
 - `tools/vgpu_common.mjs` — `buildSet(cfg, feat, opts)` (fabrique le sac `frame` + `params` depuis
-  `web/shader.json`) et `diffRgb`.
+  le `runtime_config` de la scène) et `diffRgb`.
+- `tools/analyze_track.mjs` — analyse un ou plusieurs WAV (voir plus haut) : `--max-seconds`,
+  `--json`.
 
-Ce que ça change : (1) on peut **valider le shader sur GPU en CI** (Dawn, Linux CPU ou Metal) en
+Ce que ça change : (1) on peut **valider les 5 scènes sur GPU en CI** (Dawn, Linux CPU ou Metal) en
 comparant au même interpréteur CPU que `blood test`, donc zéro dérive silencieuse entre les deux
-mondes ; (2) on peut **rendre une séquence audio-réactive en batch** (frames PNG, planche contact)
-sans ouvrir de navigateur ni piloter un canvas. Choix assumé : le host navigateur reste le nôtre
-(le host vgpu côté web demande un bundler Vite/webpack pour le loader `.wgsl`).
+mondes ; (2) on peut **rendre une séquence audio-réactive en batch** sur n'importe quel morceau,
+n'importe quelle scène, sans ouvrir de navigateur ni piloter un canvas (utilisé pour les 9 planches
+de `docs/tracks.md`). Choix assumé : le host navigateur reste le nôtre (le host vgpu côté web
+demande un bundler Vite/webpack pour le loader `.wgsl`).
 
 ## Ce que Blood 0.0.24 a donné (et ce qu'il faut savoir)
 
@@ -175,6 +233,9 @@ sans ouvrir de navigateur ni piloter un canvas. Choix assumé : le host navigate
   `pack_params`, `runtime_config` JSON, interpréteur CPU déterministe → tests et previews sans
   GPU), `pkg/audio` (FFT SIMD, Hann — compilé en wasm sans effort), les tests à même le fichier,
   le lint qui pointe le code mort (`Analyzer.reset` non câblé → devenu l'export `ar_reset`).
+  Côté librairie : `mp.options` d'un paramètre `@enum` est lisible depuis le schéma, donc le
+  manifeste porte les libellés de modes sans les redéclarer ; un `const str` se matérialise à
+  chaque usage, ce qui permet `catalog`/`source(id)` sur des WGSL de 12–13 Ko.
 - **Pièges rencontrés** :
   - `let mut` n'existe plus (0.0.24) : `let` suffit, `var` est refusé ; `mut` se met à l'appel
     (`f(mut x)`), pas dans la signature de l'appelant ; un argument `mut` doit être une place
@@ -184,31 +245,41 @@ sans ouvrir de navigateur ni piloter un canvas. Choix assumé : le host navigate
     (`ar_root`) le cdylib n'embarque pas forcément tout ; les slices traversent en (ptr, len),
     les `u64` en `BigInt`.
   - `assert cond, "message"` n'existe pas ; `Vec.filled(2048, 0.0)` demande `<f32>` ; un `?`
-    sur un `fails` se convertit avec `try { …? }`.
+    sur un `fails` se convertit avec `try { …? }` ; un appel qui `fails` dans une boucle `for`
+    a besoin de `?` dans le corps (pas d'inférence d'échec sur la boucle).
+  - pas de `continue` simple : le générateur passe par `gen_one(i) -> u64` (0 = ok, 1 = rejet)
+    et somme les échecs.
   - WGSL : les `;` sont obligatoires (contrairement à Blood) ; `if` en statement → préférer
-    `select(...)` pour rester dans le sous-ensemble CPU.
+    `select(...)` pour rester dans le sous-ensemble CPU ; `mod()` n'existe pas dans le
+    sous-ensemble → `%` sur des flottants positifs.
   - le paquet `audio` demande `caps: [.Fs]` à l'ajout (`blood pkg add audio --caps Fs`) même si
     le module wasm n'embarque rien de Fs (vérifié : 0 import).
   - build wasm : `wasm-ld` requis (installé via `brew install lld`, qui a tiré llvm 23).
   - côté navigateur : `fetch` des artefacts générés avec `{ cache: 'no-store' }` (sinon un
     `shader.json` périmé est servi après un build), `rAF` + timers throttlés en onglet caché /
-    headless → watchdog + `__ar.pump()` pour les tests.
-- **Limites du spike** : un seul shader (3 modes dans le même corps WGSL), 3 contrôles UI sur 6
-  (pas de color pickers), pas d'enregistrement vidéo, pas de MIDI. La FFT (2048) est refaite à
-  chaque frame d'animation (~60 Hz) ; un hop fixe sur les blocs de 1024 serait plus régulier.
-  Tempo : pas de downbeat, `bar` est un compteur 4/4 arbitraire ; gamme 90–180 BPM.
+    headless → watchdog + `__ar.pump()` pour les tests ; changer de scène doit re-créer pipeline,
+    buffer d'uniform et bind group (le `layout: 'auto'` d'une pipeline ne se réutilise pas pour
+    un autre module).
+  - hors navigateur : `afconvert -d LEI16 -c 1` tronque certains MP3 VBR (pepe bradock : 98 s au
+    lieu de 354 s) → convertir en stéréo.
+- **Limites du spike** : 3 contrôles UI sur 6 (pas de color pickers pour hot/cold/abyss), pas
+  d'enregistrement vidéo, pas de MIDI. La FFT (2048) est refaite à chaque frame d'animation
+  (~60 Hz) ; un hop fixe sur les blocs de 1024 serait plus régulier. Tempo : pas de downbeat,
+  `bar` est un compteur 4/4 arbitraire ; gamme 90–180 BPM. Le générateur rend les 15 planches CPU
+  en ~80 s (l'interpréteur `pkg/shader` n'est pas JIT).
 
 ## Idées suivantes
 
 1. Brancher la grappe audio : entrée ligne de l'EP‑40 / ToneX en micro, ou MIDI pour moduler
    `gain`, `mode`, `warp` ; exporter en WebM via `MediaRecorder` sur le canvas.
-   (Tempo/phase : fait — `realtime-bpm-analyzer` + `web/tempo.js`. Étape suivante si besoin :
-   downbeat/sections, ou chroma/clé via essentia.js.)
 2. Passer à un vrai plan de contrôle : `shader.controls_json` fournit déjà `knobs` + `leva` —
-   générer le panneau UI depuis le schéma au lieu de 3 contrôles en dur.
-3. Un deuxième shader (feedback persisté, textures) en `.GpuOnly` : le paquet `shader` le garde
-   pour le GPU seulement (plus de rendu CPU, donc plus de previews headless).
-4. Banc de mesure : latence audio → feature → pixel (le buffer d'uniform est déjà à 112 o).
+   générer le panneau UI depuis le schéma (couleurs, ranges) au lieu de 3 contrôles en dur.
+3. Un mode « démo » qui enchaîne les 5 scènes sur une mesure (ou sur une section) et affiche le
+   nom de la scène en gros, comme une vraie production.
+4. Un shader à feedback persisté (ping-pong de textures) en `.GpuOnly` : le paquet `shader` le
+   garde pour le GPU seulement (plus de rendu CPU, donc plus de previews headless).
+5. Calmer la feature `beat` du wasm (seuil sur le flux montant, cooldown plus long) pour que le
+   flash « beat » retombe entre les kicks sur les morceaux réels.
 
 ## Arborescence
 
@@ -216,34 +287,49 @@ sans ouvrir de navigateur ni piloter un canvas. Choix assumé : le host navigate
 audio-reactive-webgpu/
   build.sh                    pipeline complet
   package.blood, package.lock deps blood : shader, audio (tag v0.0.24)
-  src/shaders/audio_reactor.blood   WGSL source (const Blood) + annotations de contrôles
-  src/dsp/analyzer.blood            analyseur spectral pur (+ analyzer_tests.blood)
-  src/dsp/bridge.blood              exports wasm ar_*
-  src/tools/gen.blood               générateur natif (shader.json, shader.wgsl, previews)
-  src/tools/contract_tests.blood    contrat shader ↔ features ↔ offsets + rendus CPU
-  src/tools/probe.blood             table de features en texte
-  web/                        index.html, app.js, tap-worklet.js, tempo.js (PLL),
+  src/shaders/catalog.blood          liste des scènes (id → source)
+  src/shaders/audio_reactor.blood    Audio Reactor (const AUDIO_REACTOR_WGSL)
+  src/shaders/copper_bars.blood      Copper Bars (kefrens / raster / spectrum)
+  src/shaders/tunnel.blood           Tunnel (checker / neon / plasma)
+  src/shaders/rotozoom.blood         Rotozoom (checker / plasma / rings)
+  src/shaders/metaballs.blood        Metaballs (chrome / lava / contour)
+  src/dsp/analyzer.blood             analyseur spectral pur (+ analyzer_tests.blood)
+  src/dsp/bridge.blood               exports wasm ar_*
+  src/tools/gen.blood                générateur natif (web/shaders/*, manifeste, previews CPU)
+  src/tools/contract_tests.blood     contrat des 5 scènes + rendus CPU
+  src/tools/probe.blood              table de features en texte
+  web/                        index.html, app.js (galerie), tap-worklet.js, tempo.js (PLL),
                               vendor/ (realtime-bpm-analyzer 6.3.1 ESM + worklet + LICENSE),
-                              shader.json*, shader.wgsl*, dsp.wasm* (* générés par build.sh)
+                              dsp.wasm*, shaders/<id>.json + .wgsl + index.json (* générés)
   tools/                      wasm_smoke.mjs, ppm2png.py, png_probe.py, make_test_wav.py,
-                              vgpu_render.mjs, vgpu_audio_frames.mjs, vgpu_common.mjs
-  package.json                scripts vgpu:check / vgpu:verify / vgpu:frames
-                              (vgpu 0.7.1, @vgpu/wgsl, pngjs, realtime-bpm-analyzer 6.3.1)
+                              vgpu_render.mjs, vgpu_audio_frames.mjs, vgpu_common.mjs,
+                              analyze_track.mjs
+  package.json                scripts vgpu:check / vgpu:verify / vgpu:scenes / vgpu:frames /
+                              analyze (vgpu 0.7.1, @vgpu/wgsl, pngjs, realtime-bpm-analyzer 6.3.1)
   samples/beat-loop.wav       boucle de test 120 BPM (Fichier)
-  preview/, preview/frames/   rendus CPU + rendu GPU headless (vgpu) + séquence audio offline
-  docs/                       captures WebGPU (navigateur)
+  preview/cpu/                références CPU (15 PNG, 3 états × 5 scènes)
+  preview/vgpu/               mêmes états rendus par Dawn (vgpu)
+  preview/contact-sheet.png   planche 3×5 (silence · drop · mode 1)
+  preview/tracks/             planches 4×4 des morceaux testés (Dustempo & co)
+  docs/                       captures navigateur (5 scènes) + tracks.md (rapport de tests)
 ```
 
 ## Versionnage (git)
 
 Un commit par étape, message en français au format `type: résumé` (`feat:`, `fix:`, `docs:`, `chore:`),
 corps facultatif qui rappelle ce qui a été vérifié. Avant chaque commit : `./build.sh` doit passer
-(16 tests Blood, smoke test wasm, parité vgpu ↔ CPU) ; `node_modules/`, `.blood/` et les logs ne
-sont pas versionnés.
+(13 tests Blood, smoke test wasm, parité vgpu ↔ CPU 15/15) ; `node_modules/`, `.blood/` et les logs
+ne sont pas versionnés.
 
 ## Références
 
 - Blood : https://blood-lang.org · https://github.com/anomalyco/blood · skill agent : `skills/blood/SKILL.md`
 - Contrat shader : `pkg/shader/README.md` (annotations, prélude, sous-ensemble WGSL, MSL)
 - `pkg/audio/README.md` (FFT, Hann, DSP) · `pkg/gpu/README.md` (primitives GPU pures, `Gpu.Sim`)
+- Demoscene : *Second Reality* par Future Crew (Assembly 1993) — https://www.pouet.net/prod.php?which=63 ·
+  *State of the Art* par Spaceballs (The Party 1992), *Desert Dream* par Kefrens (The Gathering 1993),
+  *Unreal* par Future Crew (Assembly 1992) — fiches sur pouet.net · « Amiga copper » (OCS, 1985) :
+  https://en.wikipedia.org/wiki/Original_Amiga_chipset#Copper · métaballes :
+  https://en.wikipedia.org/wiki/Metaballs · demoscene : https://en.wikipedia.org/wiki/Demoscene
 - Tempo : realtime-bpm-analyzer 6.3.1 (Apache-2.0) — https://www.realtime-bpm-analyzer.com · https://github.com/dlepaux/realtime-bpm-analyzer · licence dans `web/vendor/realtime-bpm-analyzer.LICENSE.md`
+- vgpu : https://vgpu.sh · https://github.com/vercel-labs/vgpu (0.7.1, MIT) · notes du projet : `docs/`

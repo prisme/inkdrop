@@ -12,3 +12,6 @@ package-lock.json.bak
 
 .DS_Store
 *.log
+
+# track renders: keep only the contact sheets, not every frame
+preview/tracks/*/frame-*.png

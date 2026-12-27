@@ -76,7 +76,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   // 0: checker walls with a grid catching the treble.
   let chk = (floor(u) + floor(v)) % 2.0;
   let cellt = mix(hotc, coldc, 0.5 + 0.5 * sin(v * 0.55 + tt * 0.35));
-  let checker = cellt * (0.08 + 0.72 * chk) * (0.55 + 0.55 * energy) + mix(coldc, vec3f(1.0), 0.35) * grid * (0.30 + 0.45 * treb) * (0.4 + 0.6 * chk);
+  let checker = cellt * (0.17 + 0.62 * chk) * (0.62 + 0.55 * energy) + mix(coldc, vec3f(1.0), 0.35) * grid * (0.30 + 0.45 * treb) * (0.4 + 0.6 * chk);
   // 1: neon rings around the depth axis.
   let ringp = 0.5 + 0.5 * sin(v * TAU * 0.5);
   let rings = pow(ringp, 8.0 - 3.0 * treb);

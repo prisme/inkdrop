@@ -138,7 +138,7 @@ for (let f = f0; f < total; f++) {
   pushChunk(advance)
   const feat = features()
   const t = f / FPS
-  sums.level += feat[0]; sums.bass += feat[1]; sums.mid += feat[2]; sums.treble += feat[3]; if (feat[4] > 0.5) sums.beat++
+  sums.level += feat[0]; sums.bass += feat[1]; sums.mid += feat[2]; sums.treble += feat[3]; if (feat[4] > 0.5 && prevBeat <= 0.5) sums.beat++
   // Rising edge of the wasm beat feature = a beat marker on the audio clock (t).
   if (feat[4] > 0.5 && prevBeat <= 0.5) tracker.kick(feat[4], t)
   prevBeat = feat[4]
