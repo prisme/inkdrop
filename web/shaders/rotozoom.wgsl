@@ -314,19 +314,23 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let glare = 0.5 + 0.5 * sin(q.x * 0.9 + q.y * 1.1 + tt * 0.6);
   let tile = mix(coldc, hotc, chk);
   let checkc = tile * (0.30 + 0.85 * glare) * (0.50 + 0.50 * bevel) + mix(tile, vec3f(1.0), 0.5) * (1.0 - bevel) * (1.5 + 1.2 * treb);
-  // 1: plasma in texture space — four sines + fbm, three-stop ramp abyss -> hot -> white -> cold.
+  // 1: plasma in texture space — four sines + fbm through a cycling palette (bands abyss ->
+  // hot -> white -> cold -> abyss, the wrapped-palette plasma of the 90s).
   let qp = q * 2.8;
   let fb = fbm(qp * 0.60 + vec2f(tt * 0.06, -tt * 0.04), 3);
   let pl = sin(qp.x * 1.1 + tt * 0.7) + sin(qp.y * 1.3 - tt * 0.5) + sin((qp.x + qp.y) * 0.9 + tt * 0.4) + sin(length(qp) * 1.8 - tt * 0.9) + (fb - 0.5) * 1.6;
-  let pk = clamp(pl * 0.11 + 0.5, 0.0, 1.0);
-  let pc1 = mix(darkc * 1.2, hotc, smoothstep(0.0, 0.38, pk));
-  let pc2 = mix(pc1, mix(hotc, vec3f(1.0), 0.55), smoothstep(0.38, 0.60, pk));
-  let plasc = mix(pc2, coldc, smoothstep(0.60, 0.92, pk)) * (0.35 + 0.85 * pk);
-  // 2: rings around a drifting centre.
-  let cq = vec2f(sin(tt * 0.21), cos(tt * 0.17)) * 1.3;
+  let k = pl * 0.16 + 0.5;
+  let kk = k - floor(k);
+  let pa = mix(darkc * 1.3, hotc, smoothstep(0.0, 0.30, kk));
+  let pb = mix(pa, mix(hotc, vec3f(1.0), 0.55), smoothstep(0.30, 0.55, kk));
+  let pc = mix(pb, coldc, smoothstep(0.55, 0.80, kk));
+  let plasc = mix(pc, darkc * 1.3, smoothstep(0.85, 1.0, kk)) * (0.45 + 0.80 * smoothstep(0.0, 0.30, kk));
+  // 2: rings around a drifting centre — bright thin rings over a dark disc with a soft halo.
+  let cq = vec2f(sin(tt * 0.21), cos(tt * 0.17)) * 1.1;
   let rr = length(q - cq);
-  let rg = pow(0.5 + 0.5 * sin(rr * 3.0 - tt * 1.2), 6.0 - 3.0 * treb);
-  let ringc = mix(coldc, hotc, 0.5 + 0.5 * sin(rr * 0.8 + tt * 0.4)) * rg * (0.35 + 0.55 * energy) + coldc * edge * 0.10;
+  let rg = pow(0.5 + 0.5 * sin(rr * 7.0 - tt * 1.5), 8.0 - 3.0 * treb);
+  let rcol = mix(coldc, hotc, 0.5 + 0.5 * sin(rr * 1.3 + tt * 0.5));
+  let ringc = rcol * rg * (1.15 + 0.55 * energy) + mix(hotc, coldc, 0.5) * 0.22 * exp(-rr * 1.1) + coldc * edge * 0.05;
   let col0 = select(select(checkc, plasc, params.mode == 1u), ringc, params.mode == 2u);
   let col = col0 * (0.70 + 0.55 * level) * params.gain;
   let r0 = length(p);

@@ -11,6 +11,12 @@ rendre sur CPU, donc testables sans GPU.
 *Planche contact (référence CPU, 360×224) : `copper_bars`, `metaballs`, `reactor`, `rotozoom`,
 `tunnel` — colonnes silence · drop · mode 1.*
 
+![Les 15 modes : 3 modes par scène, état drop](preview/modes-sheet.png)
+
+*Les 15 modes sur une planche (`preview/modes-sheet.png`, rendu GPU vgpu) : lignes = `reactor`
+(rings · strands · vortex), `copper_bars` (kefrens · raster · spectrum), `tunnel` (checker ·
+neon · plasma), `rotozoom` (checker · plasma · rings), `metaballs` (chrome · lava · contour).*
+
 | scène | capture live (navigateur, démo) |
 | --- | --- |
 | reactor | ![reactor](docs/shot-reactor.png) |
@@ -212,6 +218,12 @@ npm run vgpu:frames                           # WAV → wasm Blood → 240 frame
   tempo/phase/bar par frame.
 - `tools/vgpu_common.mjs` — `buildSet(cfg, feat, opts)` (fabrique le sac `frame` + `params` depuis
   le `runtime_config` de la scène) et `diffRgb`.
+- `tools/vgpu_modes_sheet.mjs` — les **15 modes** sur une planche (`preview/modes-sheet.png`,
+  cellules dans `preview/modes/<id>-m<0|1|2>.png`) : état drop, t = 1,25 s, même `buildSet`.
+  `npm run vgpu:modes`, `--shader <id>`, `--no-cells`, `--out`. C'est cette planche qui a montré
+  que `rotozoom`·rings ne rendait qu'un anneau flou et que son plasma était mou — les deux ont
+  été refaits (palette cyclique abyss → hot → blanc → cold → abyss pour le plasma ; anneaux fins
+  sur disque sombre + halo pour rings).
 - `tools/analyze_track.mjs` — analyse un ou plusieurs WAV (voir plus haut) : `--max-seconds`,
   `--json`.
 
@@ -303,13 +315,14 @@ audio-reactive-webgpu/
                               dsp.wasm*, shaders/<id>.json + .wgsl + index.json (* générés)
   tools/                      wasm_smoke.mjs, ppm2png.py, png_probe.py, make_test_wav.py,
                               vgpu_render.mjs, vgpu_audio_frames.mjs, vgpu_common.mjs,
-                              analyze_track.mjs
-  package.json                scripts vgpu:check / vgpu:verify / vgpu:scenes / vgpu:frames /
-                              analyze (vgpu 0.7.1, @vgpu/wgsl, pngjs, realtime-bpm-analyzer 6.3.1)
+                              vgpu_modes_sheet.mjs, analyze_track.mjs
+  package.json                scripts vgpu:check / vgpu:verify / vgpu:scenes / vgpu:modes /
+                              vgpu:frames / analyze (vgpu 0.7.1, @vgpu/wgsl, pngjs, rba 6.3.1)
   samples/beat-loop.wav       boucle de test 120 BPM (Fichier)
   preview/cpu/                références CPU (15 PNG, 3 états × 5 scènes)
   preview/vgpu/               mêmes états rendus par Dawn (vgpu)
   preview/contact-sheet.png   planche 3×5 (silence · drop · mode 1)
+  preview/modes-sheet.png     les 15 modes (3 par scène) + preview/modes/<id>-m<0..2>.png
   preview/tracks/             planches 4×4 des morceaux testés (Dustempo & co)
   docs/                       captures navigateur (5 scènes) + tracks.md (rapport de tests)
 ```
