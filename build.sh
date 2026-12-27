@@ -26,7 +26,7 @@ if command -v python3 >/dev/null 2>&1; then
 fi
 
 if [ -d node_modules/vgpu ]; then
-  echo "== vgpu headless: GPU (Dawn) vs Blood CPU reference (5 scenes x 3 states)"
+  echo "== vgpu headless: GPU (Dawn) vs Blood CPU reference (every scene x 3 states)"
   node tools/vgpu_render.mjs
 else
   echo "-- vgpu not installed (npm install): skipping the headless GPU check"

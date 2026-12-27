@@ -114,6 +114,8 @@ async function boot() {
     $('#scenes').appendChild(b)
   }
   status.scenes = manifest.map((sc) => sc.id)
+  const countEl = $('#sceneCount')
+  if (countEl) countEl.textContent = String(manifest.length)
 
   status.stage = 'loading wasm'
   const wasm = await WebAssembly.instantiate(await (await fetch('./dsp.wasm', { cache: 'no-store' })).arrayBuffer(), {})

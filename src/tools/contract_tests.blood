@@ -80,8 +80,8 @@ fn luma_spread(img: [u8]) -> f64 {
     std.f64.sqrt(acc / px.to_f64())
 }
 
-test "library: five scenes, every one loads in the CPU reference with the 112-byte contract" {
-    assert ar.shaders.count() == 5
+test "library: six scenes, every one loads in the CPU reference with the 112-byte contract" {
+    assert ar.shaders.count() == 6
     for si in 0..ar.shaders.count() {
         let id = ar.shaders.id_at(si)
         assert load_opt(id).is_some()
