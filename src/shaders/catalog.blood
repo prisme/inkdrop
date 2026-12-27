@@ -3,15 +3,17 @@ namespace ar.shaders
 /// The scene library. Every scene shares the same uniform contract: the 10 audio monitors
 /// (7 from the Blood wasm + tempo/phase/bar from the host), then gain, mode (3 options),
 /// warp, hot, cold, abyss — 112 bytes. `src/tools/contract_tests.blood` enforces it.
-pub fn count() -> u64 { 6 }
+pub fn count() -> u64 { 7 }
 
 pub fn id_at(i: u64) -> str {
-    if i == 0 { "reactor" } else if i == 1 { "copper_bars" } else if i == 2 { "tunnel" } else if i == 3 { "rotozoom" } else if i == 4 { "metaballs" } else { "magnetosphere" }
+    if i == 0 { "reactor" } else if i == 1 { "copper_bars" } else if i == 2 { "tunnel" } else if i == 3 { "rotozoom" } else if i == 4 { "metaballs" } else if i == 5 { "geomagnetic" } else { "magnetosphere" }
 }
 
 pub fn source(id: str) -> str {
     if id == "magnetosphere" {
         MAGNETOSPHERE_WGSL
+    } else if id == "geomagnetic" {
+        GEOMAGNETIC_WGSL
     } else if id == "copper_bars" {
         COPPER_BARS_WGSL
     } else if id == "tunnel" {

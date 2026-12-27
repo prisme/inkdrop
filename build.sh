@@ -10,6 +10,8 @@ echo "== blood check"
 blood check
 
 echo "== blood test"
+# the library render test loops over every scene on the CPU interpreter (~40 s with 7 scenes)
+export BLOOD_TEST_TIMEOUT_MS="${BLOOD_TEST_TIMEOUT_MS:-120000}"
 blood test
 
 echo "== generate web/shaders/* (json + wgsl + index) + preview/cpu/*.ppm"

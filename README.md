@@ -1,22 +1,22 @@
-# Démo audio-réactive WebGPU — 6 scènes, DSP en Blood
+# Démo audio-réactive WebGPU — 7 scènes, DSP en Blood
 
-Une **librairie de 6 scènes WGSL audio-réactives** rendues en WebGPU, pilotées chaque frame par un
+Une **librairie de 7 scènes WGSL audio-réactives** rendues en WebGPU, pilotées chaque frame par un
 **analyseur spectral compilé depuis Blood en WebAssembly** et un **tempo tracker léger** (BPM, phase
 de beat, phase de mesure). Les scènes sont des classiques de la demoscene — copper bars Amiga,
 tunnel 90s, rotozoomer, métaballes — écrits dans le sous-ensemble WGSL que `pkg/shader` sait aussi
 rendre sur CPU, donc testables sans GPU.
 
-![Les 6 scènes : 3 états (silence, drop, mode 1) par scène](preview/contact-sheet.png)
+![Les 7 scènes : 3 états (silence, drop, mode 1) par scène](preview/contact-sheet.png)
 
-*Planche contact (référence CPU, 360×224) : `copper_bars`, `magnetosphere`, `metaballs`, `reactor`,
-`rotozoom`, `tunnel` — colonnes silence · drop · mode 1.*
+*Planche contact (référence CPU, 360×224) : `copper_bars`, `geomagnetic`, `magnetosphere`, `metaballs`,
+`reactor`, `rotozoom`, `tunnel` — colonnes silence · drop · mode 1.*
 
-![Les 18 modes : 3 modes par scène, état drop](preview/modes-sheet.png)
+![Les 21 modes : 3 modes par scène, état drop](preview/modes-sheet.png)
 
-*Les 18 modes sur une planche (`preview/modes-sheet.png`, rendu GPU vgpu) : lignes = `reactor`
+*Les 21 modes sur une planche (`preview/modes-sheet.png`, rendu GPU vgpu) : lignes = `reactor`
 (rings · strands · vortex), `copper_bars` (kefrens · raster · spectrum), `tunnel` (checker ·
 neon · plasma), `rotozoom` (checker · plasma · rings), `metaballs` (chrome · lava · contour),
-`magnetosphere` (field · aurora · storm).*
+`geomagnetic` (field · aurora · storm), `magnetosphere` (swarm · filaments · bloom).*
 
 | scène | capture live (navigateur, démo) |
 | --- | --- |
@@ -25,9 +25,10 @@ neon · plasma), `rotozoom` (checker · plasma · rings), `metaballs` (chrome ·
 | tunnel | ![tunnel](docs/shot-tunnel.png) |
 | rotozoom | ![rotozoom](docs/shot-rotozoom.png) |
 | metaballs | ![metaballs](docs/shot-metaballs.png) |
+| geomagnetic | ![geomagnetic](docs/shot-geomagnetic.png) |
 | magnetosphere | ![magnetosphere](docs/shot-magnetosphere.png) |
 
-## La librairie — 6 scènes, un seul contrat
+## La librairie — 7 scènes, un seul contrat
 
 `src/shaders/catalog.blood` ordonne la galerie ; chaque scène est un fichier Blood avec son WGSL
 en chaîne brute et ses annotations de contrôles. Toutes partagent le **même `Params` de 112 o** :
@@ -40,12 +41,14 @@ en chaîne brute et ses annotations de contrôles. Toutes partagent le **même `
 | `tunnel` | Tunnel | checker · neon · plasma | tunnel pseudo-3D des démos PC 1990–93 | twist corkscrew ∝ bass, vitesse ∝ mid + drive, treble allume la grille, phase → saut de profondeur + anneau de choc |
 | `rotozoom` | Rotozoom | checker · plasma · rings | **Second Reality** (Future Crew, Assembly 1993) et son rotozoomer | bass → vitesse de rotation + zoom, beat → punch de zoom, treble → arêtes des cases, bar → quart de tour |
 | `metaballs` | Metaballs | chrome · lava · contour | métaballes 2D des démos 90s | 5 balles en orbite : bass/mid/treble gonflent leurs rayons, beat pulse, bar → phase d'orbite, phase → cœur |
-| `magnetosphere` | Magnetosphere | field · aurora · storm | **magnétosphère terrestre** (imagerie NASA/ESA) : lignes de champ dipôle `L = r/sin²θ`, vent solaire, arc de choc, oval auroral, ceintures de Van Allen, reconnexion | bass → gonfle ceintures et oval + comprime l'arc de choc, mid → vitesse du vent et du flux le long des lignes, treble → rayons de l'aurore, phase → le point de reconnexion migre dans la queue, bar → tourne l'oval / re-phase les lignes |
+| `magnetosphere` | Magnetosphere | swarm · filaments · bloom | **Robert Hodgin — Magnetosphere** (2004–2008, visualiseur iTunes par défaut en 2007) : particules chargées, forces attractives/répulsives, FFT par particule, glow additif | 5 charges (3 attractrices, 2 répulsives) déforment un réseau de particules ; chaque particule écoute sa propre bande (bass à gauche → treble à droite) ; bass → force des attracteurs, treble → répulseurs, mid → la paire du milieu, beat → flash des noyaux, phase → pulse des charges, bar → rotation du dispositif |
+| `geomagnetic` | Geomagnetic | field · aurora · storm | **magnétosphère terrestre** (imagerie NASA/ESA) : lignes de champ dipôle `L = r/sin²θ`, vent solaire, arc de choc, oval auroral, ceintures de Van Allen, reconnexion | bass → gonfle ceintures et oval + comprime l'arc de choc, mid → vitesse du vent et du flux le long des lignes, treble → rayons de l'aurore, phase → le point de reconnexion migre dans la queue, bar → tourne l'oval / re-phase les lignes |
 
 Chaque scène ajoute sa signature culinaire : scanlines + vignette + grain, palettes cuivre
-(`#ff7a1f` / `#ffe6b0`), néon rose/cyan, rouge/bleu Second Reality, chrome cyan/rose, et pour
-`magnetosphere` un bleu nuit `#03050f`, cyan `#3fd8ff` et magenta `#ff2d95` (aurore verte en dur
-dans le mode `aurora`).
+(`#ff7a1f` / `#ffe6b0`), néon rose/cyan, rouge/bleu Second Reality, chrome cyan/rose, pour
+`geomagnetic` un bleu nuit `#03050f`, cyan `#3fd8ff` et magenta `#ff2d95` (aurore verte en dur
+dans le mode `aurora`), et pour `magnetosphere` (Hodgin) vert menthe `#4dffc3` + orange additif
+`#ff7a3a` sur `#04060c`.
 
 ## Pipeline
 
@@ -102,7 +105,7 @@ puis `export PATH="$HOME/.blood/bin:$PATH"`), `wasm-ld` (`brew install lld`), No
 Xcode CLT.
 
 ```sh
-./build.sh                      # check + 13 tests + 6 scènes générées + wasm + smoke Node + parité vgpu 18/18
+./build.sh                      # check + 13 tests + 7 scènes générées + wasm + smoke Node + parité vgpu 21/21
 python3 -m http.server 8791 --directory web
 # ouvrir http://127.0.0.1:8791/ dans Chrome/Edge 113+ ou Safari 26+ (WebGPU)
 # cliquer « Démo » (1er clic = démarrage de l'AudioContext ; « Son » coupe la sortie), puis une scène
@@ -113,11 +116,11 @@ python3 -m http.server 8791 --directory web
 | étape | commande | résultat |
 | --- | --- | --- |
 | vérif + tests | `blood check`, `blood test` | **13 tests** : 10 analyseur (isolation des bandes, gate, beat, flux, reset) + 3 contrat librairie (chaque scène charge, 16 params/112 o, 3 modes distincts, réagit à tempo/phase/bar, déterministe) |
-| artefacts scènes | `blood run ar.gen.main` | `web/shaders/*.json` + `*.wgsl` + `index.json` (6 scènes, 0 rejetées), `preview/cpu/*.ppm` (18) |
+| artefacts scènes | `blood run ar.gen.main` | `web/shaders/*.json` + `*.wgsl` + `index.json` (7 scènes, 0 rejetées), `preview/cpu/*.ppm` (21) |
 | module wasm | `blood build ar.bridge.ar_root --target wasm32-unknown-unknown --emit cdylib -o web/dsp.wasm` | 30 Ko, zéro import |
 | smoke test Node | `node tools/wasm_smoke.mjs` | 8 vérifications sur le même ABI que le navigateur |
-| previews | `python3 tools/ppm2png.py preview/cpu` | PNG + `preview/contact-sheet.png` (3×6) |
-| **GPU headless (vgpu)** | `node tools/vgpu_render.mjs` | Dawn rend les 18 états et compare à la référence CPU : 18/18, écart moyen ≤ 0.005/255 |
+| previews | `python3 tools/ppm2png.py preview/cpu` | PNG + `preview/contact-sheet.png` (3×7) |
+| **GPU headless (vgpu)** | `node tools/vgpu_render.mjs` | Dawn rend les 21 états et compare à la référence CPU : 21/21, écart moyen ≤ 0.005/255 |
 | diagnostic | `blood run ar.probe.main` | table des features pour sinus 60 Hz → 5 kHz, burst, silence |
 
 Autres outils : `tools/make_test_wav.py` (boucle 120 BPM 4 s en `samples/beat-loop.wav`, sans
@@ -160,7 +163,7 @@ hors sous-ensemble CPU ou avec une annotation invalide.
 - **Vérifié** : démo (122 BPM programmé) → `bpm 120–121`, `bpmExact ≈ 121.2`, `confidence 0.71`,
   `bpmState locked`, `libraryKicks true` ; WAV 120 BPM (`samples/beat-loop.wav`) → `bpm 120`,
   `bpmExact 120.02`, `confidence 0.95` ; Stop → `bpm 0`, `tempo/phase/bar = 0` ; 8 morceaux réels
-  → voir ci-dessous ; parité vgpu ↔ CPU 18/18.
+  → voir ci-dessous ; parité vgpu ↔ CPU 21/21.
 - **Limites connues** : gamme par défaut 90–180 BPM (hors gamme → demi/double) ; pas de downbeat
   (le 1 de la mesure n'est pas détecté, `bar` est un compteur 4/4 arbitraire) ; `confidence` nulle
   hors gamme mesurée ; le worklet de la lib ajoute ~200 Ko à charger.
@@ -202,7 +205,7 @@ deux uniforms se remplissent par leur nom : `set({ frame: {...}, params: { level
 npm install                                   # vgpu, @vgpu/wgsl, pngjs (≈ 99 Mo, node_modules ignoré)
 npx vgpu doctor                               # verdict JSON : adapter Dawn/Metal healthy
 npm run vgpu:check                            # vgpu check sur chaque web/shaders/*.wgsl
-npm run vgpu:verify                           # GPU vs référence CPU : 6 scènes × 3 états = 18 frames
+npm run vgpu:verify                           # GPU vs référence CPU : 7 scènes × 3 états = 21 frames
 npm run vgpu:scenes                           # idem + écrit preview/vgpu/*.png
 npm run vgpu:frames                           # WAV → wasm Blood → 240 frames @ 60 fps → PNG
 ```
@@ -210,8 +213,8 @@ npm run vgpu:frames                           # WAV → wasm Blood → 240 frame
 - `tools/vgpu_render.mjs` — pour chaque scène du manifeste, rend les 3 états de `ar.gen.main`
   (`silence`, `drop`, `rich` mode 1 ; mêmes frame uniforms que `render_cpu` : dpr 1, pointer
   0.5/0.5, seed 0) sur une cible 360×224 et diffe contre `preview/cpu/<id>-<état>.png` :
-  **18/18, mean |Δ| ≤ 0.005/255** : 14 frames à 0.000–0.001 (max 1/255 ou un pixel isolé à 57–65),
-  `magnetosphere` à 0.003–0.005 (quelques pixels de bord de ligne à 81–113, 0.01 % > 8 : dérive
+  **21/21, mean |Δ| ≤ 0.005/255** : 18 frames à 0.000–0.001 (max 1/255, ou un pixel isolé à 57 et
+  65), `geomagnetic` à 0.003–0.005 (quelques pixels de bord de ligne à 81–113, 0.01 % > 8 : dérive
   d'arrondi f32 entre l'interpréteur et le GPU sur les `smoothstep` de lignes). Le build
   échoue si l'écart moyen dépasse 2/255 (`--tol`). `--write` écrit `preview/vgpu/*.png`,
   `--shader <id>` restreint à une scène.
@@ -225,7 +228,7 @@ npm run vgpu:frames                           # WAV → wasm Blood → 240 frame
   tempo/phase/bar par frame.
 - `tools/vgpu_common.mjs` — `buildSet(cfg, feat, opts)` (fabrique le sac `frame` + `params` depuis
   le `runtime_config` de la scène) et `diffRgb`.
-- `tools/vgpu_modes_sheet.mjs` — les **18 modes** sur une planche (`preview/modes-sheet.png`,
+- `tools/vgpu_modes_sheet.mjs` — les **21 modes** sur une planche (`preview/modes-sheet.png`,
   cellules dans `preview/modes/<id>-m<0|1|2>.png`) : état drop, t = 1,25 s, même `buildSet`.
   `npm run vgpu:modes`, `--shader <id>`, `--no-cells`, `--out`. C'est cette planche qui a montré
   que `rotozoom`·rings ne rendait qu'un anneau flou et que son plasma était mou — les deux ont
@@ -234,7 +237,7 @@ npm run vgpu:frames                           # WAV → wasm Blood → 240 frame
 - `tools/analyze_track.mjs` — analyse un ou plusieurs WAV (voir plus haut) : `--max-seconds`,
   `--json`.
 
-Ce que ça change : (1) on peut **valider les 6 scènes sur GPU en CI** (Dawn, Linux CPU ou Metal) en
+Ce que ça change : (1) on peut **valider les 7 scènes sur GPU en CI** (Dawn, Linux CPU ou Metal) en
 comparant au même interpréteur CPU que `blood test`, donc zéro dérive silencieuse entre les deux
 mondes ; (2) on peut **rendre une séquence audio-réactive en batch** sur n'importe quel morceau,
 n'importe quelle scène, sans ouvrir de navigateur ni piloter un canvas (utilisé pour les 9 planches
@@ -285,7 +288,8 @@ demande un bundler Vite/webpack pour le loader `.wgsl`).
   d'enregistrement vidéo, pas de MIDI. La FFT (2048) est refaite à chaque frame d'animation
   (~60 Hz) ; un hop fixe sur les blocs de 1024 serait plus régulier. Tempo : pas de downbeat,
   `bar` est un compteur 4/4 arbitraire ; gamme 90–180 BPM. Le générateur rend les 15 planches CPU
-  en ~2 min (l'interpréteur `pkg/shader` n'est pas JIT ; `magnetosphere`, ~19,9 Ko de WGSL et du fbm, coûte à lui seul ~30 s de plus).
+  en ~3 min 20 s (l'interpréteur `pkg/shader` n'est pas JIT ; `geomagnetic` (fbm + 3 couches) et
+  `magnetosphere` (boucle 3×3 + divergence par pixel) coûtent ~1 min de plus à eux deux).
 
 ## Idées suivantes
 
@@ -293,7 +297,7 @@ demande un bundler Vite/webpack pour le loader `.wgsl`).
    `gain`, `mode`, `warp` ; exporter en WebM via `MediaRecorder` sur le canvas.
 2. Passer à un vrai plan de contrôle : `shader.controls_json` fournit déjà `knobs` + `leva` —
    générer le panneau UI depuis le schéma (couleurs, ranges) au lieu de 3 contrôles en dur.
-3. Un mode « démo » qui enchaîne les 6 scènes sur une mesure (ou sur une section) et affiche le
+3. Un mode « démo » qui enchaîne les 7 scènes sur une mesure (ou sur une section) et affiche le
    nom de la scène en gros, comme une vraie production.
 4. Un shader à feedback persisté (ping-pong de textures) en `.GpuOnly` : le paquet `shader` le
    garde pour le GPU seulement (plus de rendu CPU, donc plus de previews headless).
@@ -312,11 +316,12 @@ audio-reactive-webgpu/
   src/shaders/tunnel.blood           Tunnel (checker / neon / plasma)
   src/shaders/rotozoom.blood         Rotozoom (checker / plasma / rings)
   src/shaders/metaballs.blood        Metaballs (chrome / lava / contour)
-  src/shaders/magnetosphere.blood    Magnetosphere (field / aurora / storm)
+  src/shaders/geomagnetic.blood      Geomagnetic (field / aurora / storm) — magnétosphère terrestre
+  src/shaders/magnetosphere.blood    Magnetosphere (swarm / filaments / bloom) — copie de R. Hodgin
   src/dsp/analyzer.blood             analyseur spectral pur (+ analyzer_tests.blood)
   src/dsp/bridge.blood               exports wasm ar_*
   src/tools/gen.blood                générateur natif (web/shaders/*, manifeste, previews CPU)
-  src/tools/contract_tests.blood     contrat des 6 scènes + rendus CPU
+  src/tools/contract_tests.blood     contrat des 7 scènes + rendus CPU
   src/tools/probe.blood              table de features en texte
   web/                        index.html, app.js (galerie), tap-worklet.js, tempo.js (PLL),
                               vendor/ (realtime-bpm-analyzer 6.3.1 ESM + worklet + LICENSE),
@@ -327,19 +332,19 @@ audio-reactive-webgpu/
   package.json                scripts vgpu:check / vgpu:verify / vgpu:scenes / vgpu:modes /
                               vgpu:frames / analyze (vgpu 0.7.1, @vgpu/wgsl, pngjs, rba 6.3.1)
   samples/beat-loop.wav       boucle de test 120 BPM (Fichier)
-  preview/cpu/                références CPU (18 PNG, 3 états × 6 scènes)
+  preview/cpu/                références CPU (21 PNG, 3 états × 7 scènes)
   preview/vgpu/               mêmes états rendus par Dawn (vgpu)
-  preview/contact-sheet.png   planche 3×6 (silence · drop · mode 1)
-  preview/modes-sheet.png     les 18 modes (3 par scène) + preview/modes/<id>-m<0..2>.png
+  preview/contact-sheet.png   planche 3×7 (silence · drop · mode 1)
+  preview/modes-sheet.png     les 21 modes (3 par scène) + preview/modes/<id>-m<0..2>.png
   preview/tracks/             planches 4×4 des morceaux testés (Dustempo & co)
-  docs/                       captures navigateur (6 scènes) + tracks.md (rapport de tests)
+  docs/                       captures navigateur (7 scènes) + tracks.md (rapport de tests)
 ```
 
 ## Versionnage (git)
 
 Un commit par étape, message en français au format `type: résumé` (`feat:`, `fix:`, `docs:`, `chore:`),
 corps facultatif qui rappelle ce qui a été vérifié. Avant chaque commit : `./build.sh` doit passer
-(13 tests Blood, smoke test wasm, parité vgpu ↔ CPU 18/18) ; `node_modules/`, `.blood/` et les logs
+(13 tests Blood, smoke test wasm, parité vgpu ↔ CPU 21/21) ; `node_modules/`, `.blood/` et les logs
 ne sont pas versionnés.
 
 ## Références
@@ -347,6 +352,7 @@ ne sont pas versionnés.
 - Blood : https://blood-lang.org · https://github.com/anomalyco/blood · skill agent : `skills/blood/SKILL.md`
 - Contrat shader : `pkg/shader/README.md` (annotations, prélude, sous-ensemble WGSL, MSL)
 - `pkg/audio/README.md` (FFT, Hann, DSP) · `pkg/gpu/README.md` (primitives GPU pures, `Gpu.Sim`)
+- Robert Hodgin — Magnetosphere : https://roberthodgin.com/project/magnetosphere (visualiseur iTunes par défaut en 2007) · note vault : [[Robert Hodgin — Magnetosphere-27-12-2026]]
 - Magnétosphère : https://en.wikipedia.org/wiki/Magnetosphere · https://en.wikipedia.org/wiki/Aurora · https://en.wikipedia.org/wiki/Van_Allen_radiation_belt · reconnexion magnétique : https://en.wikipedia.org/wiki/Magnetic_reconnection
 - Demoscene : *Second Reality* par Future Crew (Assembly 1993) — https://www.pouet.net/prod.php?which=63 ·
   *State of the Art* par Spaceballs (The Party 1992), *Desert Dream* par Kefrens (The Gathering 1993),
