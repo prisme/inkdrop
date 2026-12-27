@@ -1,0 +1,58 @@
+namespace ar.bridge
+
+// Wasm C ABI exposed to the browser host. Every function takes the analyser handle minted by
+// `ar_new`; slices cross as (pointer, length) so JS copies PCM straight into wasm memory.
+// Errors never trap: an unknown handle returns 0.
+
+@export("ar_new")
+pub fn ar_new(sample_rate: u32) -> u64 {
+    std.hot.box_new<ar.dsp.Analyzer>(ar.dsp.Analyzer.new(sample_rate.to_f32()))
+}
+
+/// Push mono PCM samples (f32, -1..1) into the analyser ring. Returns the number consumed.
+@export("ar_push")
+pub fn ar_push(handle: u64, samples: [f32]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<ar.dsp.Analyzer>(handle) else { return 0u32 }
+    defer { std.hot.box_put<ar.dsp.Analyzer>(handle, move a) }
+    ar.dsp.Analyzer.push(mut a, samples)
+    samples.len().to_u32()
+}
+
+/// Analyse the newest window and write the seven features as f32 into `out`. Returns the count.
+@export("ar_frame")
+pub fn ar_frame(handle: u64, dt: f32, mut out: [f32]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<ar.dsp.Analyzer>(handle) else { return 0u32 }
+    defer { std.hot.box_put<ar.dsp.Analyzer>(handle, move a) }
+    ar.dsp.Analyzer.analyze(mut a, dt, mut out).to_u32()
+}
+
+/// Clear the ring and every smoothed feature (used when the audio source stops).
+@export("ar_reset")
+pub fn ar_reset(handle: u64) -> u32 {
+    let .Some(a) = std.hot.try_box_take<ar.dsp.Analyzer>(handle) else { return 0u32 }
+    defer { std.hot.box_put<ar.dsp.Analyzer>(handle, move a) }
+    ar.dsp.Analyzer.reset(mut a)
+    1u32
+}
+
+/// Drop the analyser (clears the ring). Returns 1 on success.
+@export("ar_free")
+pub fn ar_free(handle: u64) -> u32 {
+    if std.hot.try_box_drop<ar.dsp.Analyzer>(handle) { 1u32 } else { 0u32 }
+}
+
+/// Keep-alive anchor: a cdylib closes over what its exports reach, so touch every export once.
+@export("ar_root")
+pub fn ar_root(flag: u32) -> u32 {
+    if flag == 0x41523031u32 {
+        let a = ar_new(48000u32)
+        let z: [f32; 8] = [0.0; 8]
+        let _ = ar_push(a, z)
+        let o: [f32; 8] = [0.0; 8]
+        let _ = ar_frame(a, 0.016, mut o)
+        let _ = ar_reset(a)
+        let _ = ar_free(a)
+        return 1u32
+    }
+    0u32
+}

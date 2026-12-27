@@ -1,0 +1,211 @@
+namespace ar.dsp
+
+// Spectral analyser: ring of PCM samples -> Hann window -> radix-2 FFT (pkg/audio) -> seven
+// normalised audio features with attack/release smoothing and a low-band onset (beat) detector.
+// Pure computation, zero FFI: the same code runs natively in tests and compiled to wasm in the
+// browser, where the host pushes Float32 chunks captured from an AudioWorklet.
+
+/// Analysis window (power of two, 46 ms at 44.1 kHz).
+pub const FFT_N: u64 = 2048
+/// Rounded-up ring capacity so the newest `FFT_N` samples can always be snapshotted.
+pub const RING_N: u64 = 4096
+
+/// Audio feature names, in the exact order the shader's `Params` declares its first seven fields.
+pub const FEATURES: [str; 7] = ["level", "bass", "mid", "treble", "beat", "flux", "centroid"]
+
+/// Tempo features written by the host after the seven spectral ones (not by the wasm):
+/// tempo = (bpm - 60) / 120 clamped to 0..1 (0 = no tempo locked), beat phase 0..1 (0 on a beat),
+/// bar phase 0..1 (4/4). See `web/tempo.js`.
+pub const TRACK_FEATURES: [str; 3] = ["tempo", "phase", "bar"]
+pub const TRACK_FEATURE_COUNT: u64 = 3
+/// Total leading f32 lanes of `Params` owned by audio analysis (wasm + host tempo tracker).
+pub const FEATURE_TOTAL: u64 = FEATURE_COUNT + TRACK_FEATURE_COUNT
+
+/// Band edges in Hz. Bass owns bins 1..~10 at 48 kHz, mid up to 1800 Hz, treble up to 9 kHz.
+pub const BASS_LO: f32 = 30.0
+pub const BASS_HI: f32 = 220.0
+pub const MID_HI: f32 = 1800.0
+pub const TREBLE_HI: f32 = 9000.0
+/// dB range below full scale that maps onto 0..1.
+pub const DB_FLOOR: f32 = 60.0
+/// Silence gate: below this RMS a frame cannot trigger a beat.
+pub const GATE_RMS: f32 = 0.003
+
+/// Smoothing time constants in seconds (fast attack, slow release).
+pub const ATTACK_TAU: f32 = 0.035
+pub const RELEASE_TAU: f32 = 0.16
+/// Beat envelope decay and minimum spacing between two beats.
+pub const BEAT_TAU: f32 = 0.11
+pub const BEAT_COOLDOWN: f32 = 0.13
+/// Onset threshold: low-band flux must exceed the running mean by this ratio plus a margin.
+pub const ONSET_RATIO: f32 = 1.5
+pub const ONSET_MARGIN: f32 = 0.015
+pub const LOW_AVG_TAU: f32 = 0.35
+
+pub fn db_norm(db: f32) -> f32 {
+    std.num.clamp((db + DB_FLOOR) / DB_FLOOR, 0.0, 1.0)
+}
+
+fn stick(current: f32, target: f32, dt: f32) -> f32 {
+    let tau = if target > current { ATTACK_TAU } else { RELEASE_TAU }
+    let k = 1.0 - std.f32.exp(-dt / tau)
+    current + (target - current) * k
+}
+
+pub struct Analyzer {
+    sample_rate: f32,
+    ring: Vec<f32>,
+    write: u64,
+    filled: u64,
+    win: Vec<f32>,
+    re: Vec<f32>,
+    im: Vec<f32>,
+    mag: Vec<f32>,
+    prev_mag: Vec<f32>,
+    level: f32,
+    bass: f32,
+    mid: f32,
+    treble: f32,
+    flux: f32,
+    beat: f32,
+    centroid: f32,
+    low_avg: f32,
+    cooldown: f32,
+}
+
+pub fn Analyzer.new(sample_rate: f32) -> Analyzer {
+    Analyzer {
+        sample_rate
+        ring: Vec.filled(RING_N, 0.0)
+        write: 0
+        filled: 0
+        win: audio.hann_window(FFT_N)
+        re: Vec.filled(FFT_N, 0.0)
+        im: Vec.filled(FFT_N, 0.0)
+        mag: Vec.filled(FFT_N / 2, 0.0)
+        prev_mag: Vec.filled(FFT_N / 2, 0.0)
+        level: 0.0
+        bass: 0.0
+        mid: 0.0
+        treble: 0.0
+        flux: 0.0
+        beat: 0.0
+        centroid: 0.0
+        low_avg: 0.0
+        cooldown: 0.0
+    }
+}
+
+/// Append mono samples to the ring (oldest overwritten once full).
+pub fn Analyzer.push(mut a: Analyzer, samples: [f32]) {
+    let cap = a.ring.len()
+    for s in samples {
+        a.ring[a.write] = s
+        a.write = (a.write + 1) % cap
+        if a.filled < cap { a.filled += 1 }
+    }
+}
+
+/// Clear the ring and every smoothed state (silence).
+pub fn Analyzer.reset(mut a: Analyzer) {
+    for i in 0..a.ring.len() { a.ring[i] = 0.0 }
+    a.write = 0
+    a.filled = 0
+    a.level = 0.0
+    a.bass = 0.0
+    a.mid = 0.0
+    a.treble = 0.0
+    a.flux = 0.0
+    a.beat = 0.0
+    a.centroid = 0.0
+    a.low_avg = 0.0
+    a.cooldown = 0.0
+    for i in 0..a.prev_mag.len() { a.prev_mag[i] = 0.0 }
+}
+
+/// Number of features `analyze` writes. `out.len()` must be at least this.
+pub const FEATURE_COUNT: u64 = 7
+
+/// Analyse the newest `FFT_N` samples and write the seven features into `out[0..7]`.
+/// `dt` is the elapsed time in seconds since the previous call (clamped to 0.002..0.1).
+pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
+    let n = FFT_N
+    let half = n / 2
+    let hz_per_bin = a.sample_rate / n.to_f32()
+    let scale = 4.0 / n.to_f32()
+    let rms_sum: f32 = 0.0
+    let start = (a.write + RING_N - n) % RING_N
+    for i in 0..n {
+        let s = a.ring[(start + i) % RING_N]
+        rms_sum += s * s
+        a.re[i] = s * a.win[i]
+        a.im[i] = 0.0
+    }
+    audio.fft_radix2_inplace(mut a.re, mut a.im, n)
+    let sum_all: f32 = 0.0
+    let flux_num: f32 = 0.0
+    let low_flux: f32 = 0.0
+    let cent_num: f32 = 0.0
+    let bass_p: f32 = 0.0
+    let mid_p: f32 = 0.0
+    let treble_p: f32 = 0.0
+    for k in 1..half {
+        let re = a.re[k]
+        let im = a.im[k]
+        let amp = std.f32.sqrt(re * re + im * im) * scale
+        a.mag[k] = amp
+        let f = k.to_f32() * hz_per_bin
+        sum_all += amp
+        cent_num += f * amp
+        let d = amp - a.prev_mag[k]
+        if d > 0.0 {
+            flux_num += d
+            if f < BASS_HI { low_flux += d }
+        }
+        if f >= BASS_HI && f < MID_HI {
+            mid_p += amp * amp
+        } else if f >= MID_HI && f < TREBLE_HI {
+            treble_p += amp * amp
+        } else if f >= BASS_LO && f < BASS_HI {
+            bass_p += amp * amp
+        }
+    }
+    for k in 1..half { a.prev_mag[k] = a.mag[k] }
+    let rms = std.f32.sqrt(rms_sum / n.to_f32())
+    let dtc = std.num.clamp(dt, 0.002, 0.1)
+    let level_t = db_norm(20.0 * std.f32.log10(rms + 1e-9))
+    let bass_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(bass_p) + 1e-9))
+    let mid_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(mid_p) + 1e-9))
+    let treble_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(treble_p) + 1e-9))
+    let flux_t = std.num.clamp(flux_num / (sum_all + 0.05), 0.0, 1.0)
+    let low_t = std.num.clamp(low_flux / (sum_all + 0.05), 0.0, 1.0)
+    let cent_t: f32 = 0.0
+    if sum_all > 1e-5 {
+        let centroid_hz = cent_num / sum_all
+        cent_t = std.num.clamp(std.f32.log2(1.0 + centroid_hz / 80.0) / std.f32.log2(1.0 + 9000.0 / 80.0), 0.0, 1.0)
+    }
+    a.level = stick(a.level, level_t, dtc)
+    a.bass = stick(a.bass, bass_t, dtc)
+    a.mid = stick(a.mid, mid_t, dtc)
+    a.treble = stick(a.treble, treble_t, dtc)
+    a.flux = stick(a.flux, flux_t, dtc)
+    a.centroid = stick(a.centroid, cent_t, dtc)
+    let trig = low_t > a.low_avg * ONSET_RATIO + ONSET_MARGIN && rms > GATE_RMS && a.cooldown <= 0.0
+    if trig {
+        a.beat = 1.0
+        a.cooldown = BEAT_COOLDOWN
+    } else {
+        a.beat *= std.f32.exp(-dtc / BEAT_TAU)
+    }
+    a.cooldown -= dtc
+    a.low_avg += (low_t - a.low_avg) * std.num.clamp(dtc / LOW_AVG_TAU, 0.0, 1.0)
+    if out.len() < FEATURE_COUNT { return 0 }
+    out[0] = a.level
+    out[1] = a.bass
+    out[2] = a.mid
+    out[3] = a.treble
+    out[4] = a.beat
+    out[5] = a.flux
+    out[6] = a.centroid
+    FEATURE_COUNT
+}

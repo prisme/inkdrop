@@ -1,0 +1,20 @@
+{
+  "name": "audio-reactive-webgpu-tools",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Node-side GPU verification for the Audio Reactor shader (vgpu headless) + wasm smoke tests",
+  "scripts": {
+    "smoke": "node tools/wasm_smoke.mjs",
+    "vgpu:doctor": "vgpu doctor",
+    "vgpu:check": "vgpu check web/shader.wgsl",
+    "vgpu:verify": "node tools/vgpu_render.mjs",
+    "vgpu:frames": "node tools/vgpu_audio_frames.mjs samples/beat-loop.wav"
+  },
+  "dependencies": {
+    "@vgpu/wgsl": "^0.7.1",
+    "pngjs": "^7.0.0",
+    "realtime-bpm-analyzer": "^6.3.1",
+    "vgpu": "^0.7.1"
+  }
+}

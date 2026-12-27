@@ -1,0 +1,6 @@
+Package {
+    name: "audio_reactive_webgpu"
+    version: "0.1.0"
+    deps: [Dep { name: "shader", source: .Blood }, Dep { name: "audio", source: .Blood, caps: [.Fs] }]
+    ffi: Ffi { symbols: ["ar_*"] }
+}
