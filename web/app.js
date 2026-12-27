@@ -45,6 +45,16 @@ const banner = (msg) => {
   b.classList.toggle('show', !!msg)
 }
 
+// iOS: route Web Audio to the "playback" session so the ringer switch and the lock screen do not
+// silently mute the show (Safari 17+; harmless no-op elsewhere).
+function setAudioSession(mode) {
+  try {
+    if (navigator.audioSession && navigator.audioSession.type !== mode) navigator.audioSession.type = mode
+  } catch (err) {
+    console.warn('audioSession', err)
+  }
+}
+
 // ---------------------------------------------------------------- meters DOM
 const meterEls = {}
 for (const name of FEATURES) {
@@ -73,6 +83,7 @@ let paramsBytes = null
 let paramsView = null
 let cfg = null
 const scenes = { list: [], current: null }
+const songs = { list: [], current: null }
 
 const frame = new Float32Array(8)
 const pointer = { x: 0.5, y: 0.5 }
@@ -117,6 +128,24 @@ async function boot() {
   const countEl = $('#sceneCount')
   if (countEl) countEl.textContent = String(manifest.length)
 
+  // Bundled song presets: excerpt + the scene/mode that fitted it (web/songs/index.json).
+  try {
+    const songList = await (await fetch('./songs/index.json', { cache: 'no-store' })).json()
+    songs.list = songList
+    for (const preset of songList) {
+      const b = document.createElement('button')
+      b.textContent = '♪ ' + preset.label
+      b.dataset.song = preset.id
+      b.title = preset.title || preset.label
+      b.setAttribute('aria-pressed', 'false')
+      b.addEventListener('click', () => playSong(preset))
+      $('#songs').appendChild(b)
+    }
+    status.songIds = songList.map((preset) => preset.id)
+  } catch (err) {
+    console.warn('songs manifest unavailable', err)
+  }
+
   status.stage = 'loading wasm'
   const wasm = await WebAssembly.instantiate(await (await fetch('./dsp.wasm', { cache: 'no-store' })).arrayBuffer(), {})
   dsp = wasm.instance.exports
@@ -132,10 +161,7 @@ async function boot() {
   device = await adapter.requestDevice()
   const info = adapter.info ?? (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : null)
   status.gpu = info ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ') || 'gpu' : 'gpu'
-  device.lost.then((i) => {
-    status.error = 'WebGPU device lost: ' + i.message
-    banner(status.error)
-  })
+  attachDevice(device)
 
   context = canvas.getContext('webgpu')
   format = navigator.gpu.getPreferredCanvasFormat()
@@ -146,6 +172,44 @@ async function boot() {
   await loadScene(manifest.some((sc) => sc.id === want) ? want : manifest[0].id)
   status.stage = 'ready'
   requestAnimationFrame(tick)
+}
+
+// iOS Safari (and Chrome under memory pressure) can drop the GPU device after a long background
+// stay or a memory warning: every device gets a lost handler that requests a fresh adapter/device
+// and rebuilds the current scene, so the show resumes without a reload.
+let reviving = false
+function attachDevice(d) {
+  d.lost.then(async (info) => {
+    if (reviving || info.reason === 'destroyed') return
+    status.error = 'WebGPU device lost: ' + (info.message || info.reason)
+    banner('GPU perdu (' + (info.reason || 'unknown') + ') — reprise…')
+    try {
+      await reviveGpu()
+    } catch (err) {
+      console.warn('reviveGpu failed', err)
+      banner(status.error + ' — rechargez la page')
+    }
+  })
+}
+
+async function reviveGpu() {
+  if (reviving) return
+  reviving = true
+  try {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+    if (!adapter) throw new Error('aucun adaptateur WebGPU')
+    const d = await adapter.requestDevice()
+    attachDevice(d)
+    device = d
+    context.configure({ device, format, alphaMode: 'opaque' })
+    frameBuf = device.createBuffer({ label: 'frame', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    if (scenes.list.length) await loadScene(scenes.current ? scenes.current.id : scenes.list[0].id)
+    status.error = null
+    status.gpuRevives = (status.gpuRevives || 0) + 1
+    banner('')
+  } finally {
+    reviving = false
+  }
 }
 
 // One scene from the library: fetch its runtime_config (no-store), rebuild the Params buffer,
@@ -218,6 +282,7 @@ let fpsN = 0
 let hudAt = 0
 let timerMode = false
 let lastTickAt = 0
+let quality = 1 // adaptive resolution (drops on slow GPUs / phones, climbs back towards 1)
 
 // rAF pauses when the tab is hidden (or in a headless browser with no compositor): a watchdog
 // switches the loop to setTimeout so the analyser and the uniform keep flowing.
@@ -240,7 +305,8 @@ function tick(now, viaTimer = false, reschedule = true) {
     const t = (now - t0) / 1000
     const dt = Math.min(Math.max(t - last, 0.001), 0.1)
     last = t
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    // dpr capped at 2 (iPhone is 3), to 1600 px wide, and scaled by the adaptive quality
+    const dpr = Math.min((window.devicePixelRatio || 1) * quality, 2, 1600 / Math.max(canvas.clientWidth, 1))
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr))
     const h = Math.max(1, Math.round(canvas.clientHeight * dpr))
     if (canvas.width !== w || canvas.height !== h) {
@@ -306,6 +372,9 @@ function tick(now, viaTimer = false, reschedule = true) {
     if (now - hudAt > 120) {
       const fps = fpsN / Math.max(fpsAcc, 1e-3)
       status.fps = Math.round(fps * 10) / 10
+      if (fps < 27 && quality > 0.5) quality = Math.max(0.5, quality - 0.125)
+      else if (fps > 52 && quality < 1) quality = Math.min(1, quality + 0.0625)
+      status.quality = Math.round(quality * 100) / 100
       updateHud(fps, w, h)
       fpsAcc = 0
       fpsN = 0
@@ -342,11 +411,20 @@ function pushChunk(chunk) {
 
 async function ensureAudio() {
   if (audio.ctx) {
-    if (audio.ctx.state === 'suspended') await audio.ctx.resume()
+    if (audio.ctx.state !== 'running') await audio.ctx.resume().catch(() => {})
     return
   }
+  setAudioSession('playback')
   const Ctx = window.AudioContext || window.webkitAudioContext
   const ctx = new Ctx({ latencyHint: 'interactive' })
+  // iOS Safari: start resuming synchronously inside the tap gesture, before any await.
+  const resuming = ctx.resume().catch(() => {})
+  status.audioState = ctx.state
+  ctx.onstatechange = () => {
+    status.audioState = ctx.state
+    if (audio.ctx && audio.source && ctx.state !== 'running') banner('Son en pause (' + ctx.state + ') — touchez l’écran pour reprendre')
+    else if (ctx.state === 'running' && !status.error) banner('')
+  }
   await ctx.audioWorklet.addModule('./tap-worklet.js')
   const tap = new AudioWorkletNode(ctx, 'ar-tap', {
     numberOfInputs: 1,
@@ -359,8 +437,10 @@ async function ensureAudio() {
   master.gain.value = 0
   tap.connect(master).connect(ctx.destination)
   tap.port.onmessage = (ev) => pushChunk(ev.data)
-  await ctx.resume()
+  await resuming
+  if (ctx.state !== 'running') await ctx.resume().catch(() => {})
   audio.ctx = ctx
+  status.audioState = ctx.state
   audio.tap = tap
   audio.master = master
   handle = dsp.ar_new(ctx.sampleRate >>> 0)
@@ -399,6 +479,12 @@ function applyOutputGain() {
   audio.master.gain.setTargetAtTime(silent ? 0 : 0.55, audio.ctx.currentTime, 0.02)
 }
 
+function markPressed() {
+  const src = audio.source || 'stop'
+  for (const b of document.querySelectorAll('#sources button')) b.setAttribute('aria-pressed', String(b.dataset.source === src))
+  for (const b of document.querySelectorAll('#songs button')) b.setAttribute('aria-pressed', String(src === 'song:' + b.dataset.song))
+}
+
 function stopSource() {
   if (audio.cleanup) {
     try {
@@ -427,7 +513,7 @@ function stopSource() {
     setParam(k, 0)
     status.features[k] = 0
   }
-  for (const b of document.querySelectorAll('#sources button')) b.setAttribute('aria-pressed', String(b.dataset.source === 'stop'))
+  markPressed()
   applyOutputGain()
 }
 
@@ -578,7 +664,7 @@ async function selectSource(name) {
     }
     audio.source = name
     status.source = name
-    for (const b of document.querySelectorAll('#sources button')) b.setAttribute('aria-pressed', String(b.dataset.source === name))
+    markPressed()
     applyOutputGain()
   } catch (err) {
     status.error = String(err?.stack || err)
@@ -609,13 +695,67 @@ async function startFile(file) {
     }
     audio.source = 'file'
     status.source = 'file'
-    for (const b of document.querySelectorAll('#sources button')) b.setAttribute('aria-pressed', String(b.dataset.source === 'file'))
+    markPressed()
     applyOutputGain()
   } catch (err) {
     status.error = String(err?.stack || err)
     banner('Lecture du fichier impossible : ' + (err?.message || err))
   }
 }
+
+// ---------------------------------------------------------------- song presets
+// One tap = music + the scene/mode that fitted it in docs/tracks.md (works on a phone, no file
+// picker). The excerpt is decoded once and looped through the same tap as every other source.
+async function playSong(preset) {
+  banner('')
+  try {
+    await ensureAudio()
+    stopSource()
+    if (preset.scene && (!scenes.current || scenes.current.id !== preset.scene)) await selectScene(preset.scene)
+    if (typeof preset.mode === 'number' && layout.has('mode')) {
+      setParam('mode', preset.mode)
+      for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-pressed', String(Number(b.dataset.mode) === preset.mode))
+    }
+    const res = await fetch('./' + preset.file)
+    if (!res.ok) throw new Error(res.status + ' ' + preset.file)
+    const buffer = await audio.ctx.decodeAudioData(await res.arrayBuffer())
+    const src = audio.ctx.createBufferSource()
+    src.buffer = buffer
+    src.loop = true
+    src.connect(audio.tap)
+    src.start()
+    audio.cleanup = () => {
+      try {
+        src.stop()
+      } catch (err) {
+        console.warn(err)
+      }
+      src.disconnect()
+    }
+    audio.source = 'song:' + preset.id
+    status.source = audio.source
+    status.song = preset.id
+    songs.current = preset.id
+    markPressed()
+    applyOutputGain()
+  } catch (err) {
+    status.error = String(err?.stack || err)
+    banner('Morceau « ' + (preset.label || preset.id) + ' » impossible : ' + (err?.message || err))
+  }
+}
+
+// iOS suspends / interrupts the AudioContext when the phone locks or the page is hidden: resume on
+// return and on the next touch (no-op on desktop).
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {})
+})
+window.addEventListener(
+  'pointerdown',
+  () => {
+    if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {})
+  },
+  { passive: true },
+)
 
 // ---------------------------------------------------------------- UI wiring
 for (const b of document.querySelectorAll('#sources button')) {
@@ -644,10 +784,13 @@ $('#warp').addEventListener('input', (e) => setParam('warp', Number(e.target.val
 // automation helpers
 status.selectSource = selectSource
 status.selectScene = selectScene
+status.playSong = (id) => playSong(songs.list.find((preset) => preset.id === id))
+status.reviveGpu = reviveGpu
+status.songs = () => songs.list.map((preset) => preset.id)
 status.scenes = () => scenes.list.map((sc) => sc.id)
 status.setParam = setParam
 status.startFile = startFile
-status.snapshot = () => ({ stage: status.stage, scene: status.scene, source: status.source, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
+status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, audioState: status.audioState, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
 // Manual frame pump: advances the loop synchronously (used by tests in headless browsers where
 // requestAnimationFrame and timers are throttled). Audio still arrives from the worklet in real time.
 status.pump = (frames = 30, dtMs = 16.7) => {

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "dustempo",
+    "label": "Dustempo",
+    "title": "Cycle of Sound — Dustempo (extrait)",
+    "bpm": 120,
+    "scene": "tunnel",
+    "mode": 0,
+    "secs": 45,
+    "file": "songs/dustempo.m4a"
+  },
+  {
+    "id": "alyotis",
+    "label": "ALYOTIS remix",
+    "title": "Dustempo — ALYOTIS remix (extrait)",
+    "bpm": 120,
+    "scene": "rotozoom",
+    "mode": 0,
+    "secs": 45,
+    "file": "songs/alyotis.m4a"
+  },
+  {
+    "id": "atum",
+    "label": "ATUM remix",
+    "title": "Dustempo — ATUM remix (extrait)",
+    "bpm": 120,
+    "scene": "copper_bars",
+    "mode": 2,
+    "secs": 45,
+    "file": "songs/atum.m4a"
+  }
+]

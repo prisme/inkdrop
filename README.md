@@ -27,6 +27,7 @@ neon · plasma), `rotozoom` (checker · plasma · rings), `metaballs` (chrome ·
 | metaballs | ![metaballs](docs/shot-metaballs.png) |
 | geomagnetic | ![geomagnetic](docs/shot-geomagnetic.png) |
 | magnetosphere | ![magnetosphere](docs/shot-magnetosphere.png) |
+| iPhone (émulation 390×844) | ![iphone](docs/shot-iphone.png) |
 
 ## La librairie — 7 scènes, un seul contrat
 
@@ -126,6 +127,71 @@ python3 -m http.server 8791 --directory web
 Autres outils : `tools/make_test_wav.py` (boucle 120 BPM 4 s en `samples/beat-loop.wav`, sans
 ffmpeg), `tools/png_probe.py` (sonde de pixels PNG, stdlib), `tools/analyze_track.mjs` (analyse de
 morceaux, voir plus bas).
+
+## Presets de morceaux (songs)
+
+Trois extraits de 45 s du matériel Dustempo sont embarqués dans `web/songs/` (AAC 44,1 kHz, ~625 Ko
+pièce), générés par `npm run songs` (`tools/make_song_presets.py` : coupe 45 s, fondus 0,35 s,
+`afconvert -f m4af -d aac -b 112000`) :
+
+| preset | extrait | BPM | scène · mode chargés | fichier |
+| --- | --- | ---: | --- | --- |
+| ♪ Dustempo | 108→153 s de *Cycle of Sound — Dustempo* | 120 | `tunnel` · checker | `songs/dustempo.m4a` |
+| ♪ ALYOTIS remix | 60→105 s du remix ALYOTIS | 120 | `rotozoom` · checker | `songs/alyotis.m4a` |
+| ♪ ATUM remix | 60→105 s du remix ATUM | 120 | `copper_bars` · spectrum | `songs/atum.m4a` |
+
+`web/songs/index.json` porte le manifeste (`id, label, title, bpm, scene, mode, secs, file`). Un tap
+sur un preset = un seul geste : `ensureAudio()` (débloque l'AudioContext), chargement de la
+scène/mode associés (le mapping de `docs/tracks.md`), `fetch` + `decodeAudioData` + boucle
+`AudioBufferSourceNode` branchée sur le même tap que les autres sources — le wasm Blood et le tempo
+tracker voient le morceau exactement comme un fichier importé. `__ar.playSong('dustempo')` pour
+l'automatisation. Vérifié (desktop et iPhone émulé) : tap → `song:dustempo`, scène `tunnel`,
+`bpm 120` (exact 119.9) en ~3 s, 47–60 fps.
+
+## iPhone / iOS (Safari 26+, WebGPU)
+
+Deux mises en page : ≥ 760 px = HUD en calques sur le canvas (desktop) ; < 760 px = canvas 16:10 en
+haut, puis les panneaux qui coulent et la page qui défile (émulation 390×844 : `scrollWidth 390`,
+aucun débordement horizontal, canvas 780×488 px pour un DPR 3).
+
+- **viewport** : `viewport-fit=cover` + `env(safe-area-inset-*)` (encoche, barre home), `100dvh`,
+  `apple-mobile-web-app-capable` (plein écran depuis l'écran d'accueil), `theme-color`, icône
+  180 px (`web/icon-180.png`), `touch-action: manipulation`, pas de surbrillance de tap, boutons
+  40–44 px, sliders à pouce 22 px, `#about` sur 2 lignes max.
+- **audio iOS** : `navigator.audioSession.type = 'playback'` (le commutateur silencieux ne coupe
+  plus le son), `AudioContext.resume()` appelé **synchroniquement dans le geste** avant tout
+  `await` (Safari suspend un contexte créé hors geste), reprise auto au `visibilitychange` et au
+  `pointerdown` suivant (verrouillage / arrière-plan → état `interrupted`), bandeau « Son en pause —
+  touchez l'écran pour reprendre ».
+- **GPU** : dpr plafonné à 2 (iPhone = 3) et largeur à 1600 px ; **qualité adaptative** (fps < 27
+  → dpr ×0,875 ; remonte si fps > 52 ; `status.quality`) ; **reprise après perte de device**
+  (`device.lost` → nouvel adapter/device, canvas reconfiguré, scène rechargée, `status.gpuRevives`).
+- **WebGPU** : Safari 26 / iOS 26 requis ; message explicite sinon (Chrome/Edge 113+, Firefox 141+).
+- **Testé** : émulation iPhone dans un vrai navigateur (viewport 390×844, DPR 3, tactile, UA
+  Safari iOS, Metal) : boot 7 scènes, tap sur un preset → musique + scène + `bpm 120`, ~47 fps,
+  zéro erreur (`docs/shot-iphone.png`). **Pas testé sur un iPhone physique** ni dans le simulateur
+  iOS (Xcode 27.1 sans runtime Simulator installé ici) : à confirmer sur l'appareil.
+
+## En ligne — Cloudflare Workers (static assets)
+
+**https://audio-reactive-webgpu.jeremy-saintprix.workers.dev**
+
+`wrangler.jsonc` : worker sans script, `assets.directory = "./web"` (28 fichiers, ~3 Mo) ;
+`web/_headers` : `no-cache` pour HTML, JS et `shaders/*.json`, 1 h pour `dsp.wasm`, 24 h pour
+`songs/*` et `vendor/*`. Déployé depuis ce dépôt avec wrangler 4.177 (devDependency) :
+
+```sh
+npm run deploy          # = npx wrangler deploy   (compte Cloudflare…, Workers static assets)
+npx wrangler whoami     # vérifier la session OAuth
+curl -sI https://audio-reactive-webgpu.jeremy-saintprix.workers.dev/dsp.wasm   # application/wasm
+```
+
+Vérifié sur l'URL publique (navigateur local, Metal) : 7 scènes, 3 presets, tap → musique + scène +
+`bpm 120` en ~3 s, 47 fps, zéro erreur ; `/dsp.wasm` servi en `application/wasm`, `/songs/*.m4a` en
+`audio/mp4` + `Cache-Control: public, max-age=86400`, `/shaders/*.json` en `no-cache`. Piège : au
+tout premier déploiement `/shaders/index.json` a répondu 404 (`error code: 1042`) quelques minutes
+avant de passer 200 — relancer `npx wrangler deploy` (il ne ré-uploade que les changements) si un
+asset fraîchement publié manque.
 
 ## Contrat entre les trois mondes
 
@@ -325,12 +391,16 @@ audio-reactive-webgpu/
   src/tools/probe.blood              table de features en texte
   web/                        index.html, app.js (galerie), tap-worklet.js, tempo.js (PLL),
                               vendor/ (realtime-bpm-analyzer 6.3.1 ESM + worklet + LICENSE),
-                              dsp.wasm*, shaders/<id>.json + .wgsl + index.json (* générés)
+                              dsp.wasm*, shaders/<id>.json + .wgsl + index.json (* générés),
+                              songs/<id>.m4a + index.json (* générés par npm run songs),
+                              icon-180.png (icône écran d'accueil), _headers (Cloudflare)
   tools/                      wasm_smoke.mjs, ppm2png.py, png_probe.py, make_test_wav.py,
                               vgpu_render.mjs, vgpu_audio_frames.mjs, vgpu_common.mjs,
-                              vgpu_modes_sheet.mjs, analyze_track.mjs
+                              vgpu_modes_sheet.mjs, analyze_track.mjs, make_song_presets.py
+  wrangler.jsonc              déploiement Cloudflare Workers (web/ en static assets)
   package.json                scripts vgpu:check / vgpu:verify / vgpu:scenes / vgpu:modes /
-                              vgpu:frames / analyze (vgpu 0.7.1, @vgpu/wgsl, pngjs, rba 6.3.1)
+                              vgpu:frames / analyze / songs / deploy (vgpu 0.7.1, @vgpu/wgsl,
+                              pngjs, rba 6.3.1, wrangler 4.177 en devDependency)
   samples/beat-loop.wav       boucle de test 120 BPM (Fichier)
   preview/cpu/                références CPU (21 PNG, 3 états × 7 scènes)
   preview/vgpu/               mêmes états rendus par Dawn (vgpu)
