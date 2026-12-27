@@ -1,0 +1,101 @@
+namespace ar.shaders
+
+/// Rotozoom — the Second Reality (Future Crew, 1993) homage: rotating, zooming texture plane.
+/// Modes: checker, plasma, rings.
+pub const ROTOZOOM_WGSL: str = r#"// @shader name("Rotozoom") tags(demoscene, rotozoom, animated)
+// @about("Second Reality, 1993: a rotating, zooming checkerboard that punches on the beat, with plasma and rings as alt textures.")
+struct Params {
+  // @folder("Audio")
+  // @monitor label("Level")
+  level: f32,
+  // @monitor label("Bass")
+  bass: f32,
+  // @monitor label("Mid")
+  mid: f32,
+  // @monitor label("Treble")
+  treble: f32,
+  // @monitor label("Beat")
+  beat: f32,
+  // @monitor label("Flux")
+  flux: f32,
+  // @monitor label("Centroid")
+  centroid: f32,
+  // @monitor label("Tempo")
+  tempo: f32,
+  // @monitor label("Phase")
+  phase: f32,
+  // @monitor label("Bar")
+  bar: f32,
+  // @folder("Rotozoom")
+  // @range(0, 2) step(0.01) default(1) label("Gain")
+  gain: f32,
+  // @enum(checker, plasma, rings) default(checker)
+  mode: u32,
+  // @range(0.2, 2.5) step(0.01) default(1) label("Warp")
+  warp: f32,
+  // @color default(#ff3b30) label("Hot")
+  hot: vec3f,
+  // @color default(#22a7ff) label("Cold")
+  cold: vec3f,
+  // @color default(#04060f) label("Abyss")
+  abyss: vec3f,
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let t = frame.time;
+  let p = aspect_uv(px);
+  let hotc = srgb_to_linear(params.hot);
+  let coldc = srgb_to_linear(params.cold);
+  let darkc = srgb_to_linear(params.abyss);
+  let bass = clamp(params.bass, 0.0, 1.0);
+  let mid = clamp(params.mid, 0.0, 1.0);
+  let treb = clamp(params.treble, 0.0, 1.0);
+  let beat = clamp(params.beat, 0.0, 1.0);
+  let level = clamp(params.level, 0.0, 1.0);
+  let tempo = clamp(params.tempo, 0.0, 1.0);
+  let phase = clamp(params.phase, 0.0, 1.0);
+  let bar = clamp(params.bar, 0.0, 1.0);
+  let lock = smoothstep(0.0, 0.06, tempo);
+  let drive = 1.0 + (tempo - 0.5) * 0.9 * lock;
+  let pulse = pow(0.5 + 0.5 * cos(phase * TAU), 4.0);
+  let energy = 0.30 * bass + 0.34 * mid + 0.20 * treb + 0.16 * level;
+  let tt = t * drive;
+  // Rotation and zoom, with the classic beat punch.
+  let ang = tt * (0.28 + 0.5 * bass) + 0.6 * sin(tt * 0.19) + bar * 0.6;
+  let zoom = (1.35 + 0.75 * sin(tt * 0.31)) * (1.0 + 0.28 * bass + 0.22 * pulse * lock);
+  let q0 = rot2(p, ang) * zoom;
+  let q = q0 + vec2f(sin(q0.y * 0.7 + tt * 0.5), sin(q0.x * 0.8 - tt * 0.4)) * (0.14 * params.warp);
+  let fq = vec2f(abs(fract(q.x) - 0.5), abs(fract(q.y) - 0.5));
+  let edge = max(1.0 - smoothstep(0.0, 0.06, 0.5 - fq.x), 1.0 - smoothstep(0.0, 0.06, 0.5 - fq.y));
+  // 0: checkerboard with beveled tiles, lit by a moving glare, tinted hot->cold across the plane.
+  let chk = (floor(q.x) + floor(q.y)) % 2.0;
+  let bq = fract(q);
+  let bev = min(min(bq.x, 1.0 - bq.x), min(bq.y, 1.0 - bq.y));
+  let bevel = smoothstep(0.0, 0.16, bev);
+  let glare = 0.5 + 0.5 * sin(q.x * 0.9 + q.y * 1.1 + tt * 0.6);
+  let tile = mix(coldc, hotc, chk);
+  let checkc = tile * (0.30 + 0.85 * glare) * (0.50 + 0.50 * bevel) + mix(tile, vec3f(1.0), 0.5) * (1.0 - bevel) * (1.5 + 1.2 * treb);
+  // 1: plasma in texture space — four sines + fbm, three-stop ramp abyss -> hot -> white -> cold.
+  let qp = q * 2.8;
+  let fb = fbm(qp * 0.60 + vec2f(tt * 0.06, -tt * 0.04), 3);
+  let pl = sin(qp.x * 1.1 + tt * 0.7) + sin(qp.y * 1.3 - tt * 0.5) + sin((qp.x + qp.y) * 0.9 + tt * 0.4) + sin(length(qp) * 1.8 - tt * 0.9) + (fb - 0.5) * 1.6;
+  let pk = clamp(pl * 0.11 + 0.5, 0.0, 1.0);
+  let pc1 = mix(darkc * 1.2, hotc, smoothstep(0.0, 0.38, pk));
+  let pc2 = mix(pc1, mix(hotc, vec3f(1.0), 0.55), smoothstep(0.38, 0.60, pk));
+  let plasc = mix(pc2, coldc, smoothstep(0.60, 0.92, pk)) * (0.35 + 0.85 * pk);
+  // 2: rings around a drifting centre.
+  let cq = vec2f(sin(tt * 0.21), cos(tt * 0.17)) * 1.3;
+  let rr = length(q - cq);
+  let rg = pow(0.5 + 0.5 * sin(rr * 3.0 - tt * 1.2), 6.0 - 3.0 * treb);
+  let ringc = mix(coldc, hotc, 0.5 + 0.5 * sin(rr * 0.8 + tt * 0.4)) * rg * (0.35 + 0.55 * energy) + coldc * edge * 0.10;
+  let col0 = select(select(checkc, plasc, params.mode == 1u), ringc, params.mode == 2u);
+  let col = col0 * (0.70 + 0.55 * level) * params.gain;
+  let r0 = length(p);
+  let colb = col + mix(hotc, vec3f(1.0), 0.5) * pulse * lock * 0.14 * params.gain;
+  let colc = colb * (0.90 + 0.10 * sin(px.y * PI));
+  let colv = colc * (1.0 - 0.40 * smoothstep(0.32, 0.75, r0));
+  let m = colv / (1.0 + colv * 0.45);
+  let outc = linear_to_srgb(clamp(m, vec3f(0.0), vec3f(1.0)));
+  return vec4f(clamp(outc + vec3f(grain(px, 0.009)), vec3f(0.0), vec3f(1.0)), 1.0);
+}
+"#

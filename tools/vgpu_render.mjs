@@ -1,11 +1,11 @@
-// Headless GPU verification of web/shader.wgsl with vgpu (Dawn, no browser).
+// Headless GPU verification of the whole scene library (web/shaders/*.wgsl) with vgpu (Dawn).
 //
-//   node tools/vgpu_render.mjs [--write] [--tol 2.0]
+//   node tools/vgpu_render.mjs [--write] [--tol 2.0] [--shader <id>]
 //
-// vgpu reflects the assembled WGSL that the browser host compiles, so the same two bindings are
-// filled by name: `frame` (binding 0) and `params` (binding 1). Each preset is rendered at the
-// exact frame the CPU reference used (`pkg/shader` render_cpu: dpr 1, pointer 0.5/0.5, seed 0)
-// and diffed against preview/<name>.png. Exit code 1 if GPU and CPU disagree.
+// For each scene in web/shaders/index.json, vgpu reflects the assembled WGSL that the browser
+// host compiles, fills both bindings by name (`frame`, `params`) at the exact frame the CPU
+// reference used (pkg/shader render_cpu: dpr 1, pointer 0.5/0.5, seed 0, 360x224) and diffs it
+// against preview/cpu/<id>-<state>.png. Exit code 1 if GPU and CPU disagree.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,61 +19,71 @@ const args = process.argv.slice(2)
 const writePngs = args.includes('--write')
 const tolIdx = args.indexOf('--tol')
 const TOL_MEAN = tolIdx >= 0 ? Number(args[tolIdx + 1]) : 2.0
+const shaderIdx = args.indexOf('--shader')
+const only = shaderIdx >= 0 ? args[shaderIdx + 1] : null
 
-const W = 480
-const H = 300
-const wgslPath = path.join(root, 'web', 'shader.wgsl')
-const wgsl = readFileSync(wgslPath, 'utf8')
-const cfg = JSON.parse(readFileSync(path.join(root, 'web', 'shader.json'), 'utf8'))
+const W = 360
+const H = 224
 
-// Same five states `blood run ar.gen.main` renders on the CPU reference (src/tools/gen.blood).
-const presets = [
-  { name: '01-silence', time: 1.25, mode: 0, feat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  { name: '02-drop-rings', time: 1.25, mode: 0, feat: [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.05] },
-  { name: '03-drop-strands', time: 1.25, mode: 1, feat: [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.05] },
-  { name: '04-drop-vortex', time: 1.25, mode: 2, feat: [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.05] },
-  { name: '05-busy-rings', time: 2.5, mode: 0, feat: [0.72, 0.35, 0.8, 0.75, 0.3, 0.7, 0.78, 0.72, 0.62, 0.42] },
+// Same three states `blood run ar.gen.main` renders on the CPU reference (src/tools/gen.blood).
+const states = [
+  { name: 'silence', time: 1.25, mode: 0, feat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  { name: 'drop', time: 1.25, mode: 0, feat: [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.05] },
+  { name: 'rich', time: 2.5, mode: 1, feat: [0.78, 0.62, 0.74, 0.52, 0.65, 0.5, 0.56, 0.62, 0.55, 0.3] },
 ]
 
-const prepared = prepareShader(wgsl)
+const manifest = JSON.parse(readFileSync(path.join(root, 'web', 'shaders', 'index.json'), 'utf8'))
+const list = only ? manifest.filter((m) => m.id === only) : manifest
+if (!list.length) {
+  console.error(`unknown scene: ${only} (have: ${manifest.map((m) => m.id).join(', ')})`)
+  process.exit(1)
+}
+
 const gpu = await init()
 const outDir = path.join(root, 'preview')
 if (writePngs) mkdirSync(path.join(outDir, 'vgpu'), { recursive: true })
-
 const out = target(gpu, { size: [W, H] })
-const fx = effect(gpu, prepared, {
-  label: 'audio-reactor',
-  entry: { fragment: 'shader_fs' },
-  set: buildSet(cfg, presets[0].feat, { ...presets[0], w: W, h: H }),
-})
+console.log(`vgpu headless · ${W}x${H} · ${list.length} scene(s) · ${gpu.adapterInfo?.description || 'Dawn'}`)
 
 let failed = 0
-console.log(`vgpu headless · ${W}x${H} · ${path.relative(root, wgslPath)} · ${gpu.adapterInfo?.description || 'Dawn'}`)
-for (const p of presets) {
-  fx.set(buildSet(cfg, p.feat, { ...p, w: W, h: H }))
-  fx.draw(out)
-  const pixels = await out.color.read({ mipLevel: 0, region: 'all' })
-  if (writePngs) {
-    const png = new PNG({ width: W, height: H })
-    png.data.set(pixels)
-    writeFileSync(path.join(outDir, 'vgpu', `${p.name}.png`), PNG.sync.write(png))
+let total = 0
+for (const meta of list) {
+  const wgsl = readFileSync(path.join(root, 'web', meta.wgsl), 'utf8')
+  const cfg = JSON.parse(readFileSync(path.join(root, 'web', meta.json), 'utf8'))
+  const fx = effect(gpu, prepareShader(wgsl), {
+    label: 'scene-' + meta.id,
+    entry: { fragment: 'shader_fs' },
+    set: buildSet(cfg, states[0].feat, { ...states[0], w: W, h: H }),
+  })
+  for (const st of states) {
+    total++
+    const name = `${meta.id}-${st.name}`
+    fx.set(buildSet(cfg, st.feat, { ...st, w: W, h: H }))
+    fx.draw(out)
+    const pixels = await out.color.read({ mipLevel: 0, region: 'all' })
+    if (writePngs) {
+      const png = new PNG({ width: W, height: H })
+      png.data.set(pixels)
+      writeFileSync(path.join(outDir, 'vgpu', `${name}.png`), PNG.sync.write(png))
+    }
+    const cpuPath = path.join(outDir, 'cpu', `${name}.png`)
+    if (!existsSync(cpuPath)) {
+      console.log(`??   ${name.padEnd(24)} — no CPU reference at preview/cpu/${name}.png (run ./build.sh or blood run ar.gen.main)`)
+      failed++
+      continue
+    }
+    const cpu = PNG.sync.read(readFileSync(cpuPath))
+    const d = diffRgb(pixels, cpu.data, W * H)
+    const ok = d.mean <= TOL_MEAN
+    if (!ok) failed++
+    console.log(
+      `${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(24)} mean |Δ| ${d.mean.toFixed(3).padStart(6)}/255 · max ${String(d.max).padStart(3)} · pixels >8: ${d.over8Pct.toFixed(2)}%`,
+    )
   }
-  const cpuPath = path.join(outDir, `${p.name}.png`)
-  if (!existsSync(cpuPath)) {
-    console.log(`??   ${p.name} — no CPU reference at preview/${p.name}.png (run ./build.sh or blood run ar.gen.main)`)
-    continue
-  }
-  const cpu = PNG.sync.read(readFileSync(cpuPath))
-  const d = diffRgb(pixels, cpu.data, W * H)
-  const ok = d.mean <= TOL_MEAN
-  if (!ok) failed++
-  console.log(
-    `${ok ? 'ok  ' : 'FAIL'} ${p.name.padEnd(16)} mean |Δ| ${d.mean.toFixed(3).padStart(6)}/255 · max ${String(d.max).padStart(3)} · pixels >8: ${d.over8Pct.toFixed(2)}%`,
-  )
 }
 gpu.dispose()
 if (failed) {
-  console.error(`\n${failed} preset(s) exceed the mean tolerance (${TOL_MEAN}/255): the GPU output drifted from the CPU reference.`)
+  console.error(`\n${failed}/${total} frame(s) failed: GPU output drifted from the CPU reference (mean tolerance ${TOL_MEAN}/255).`)
   process.exit(1)
 }
-console.log(`\nGPU (Dawn via vgpu) matches the pkg/shader CPU reference within ${TOL_MEAN}/255 on all ${presets.length} presets.`)
+console.log(`\nGPU (Dawn via vgpu) matches the pkg/shader CPU reference within ${TOL_MEAN}/255 on all ${total} frames (${list.length} scenes × 3 states).`)

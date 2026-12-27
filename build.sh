@@ -12,7 +12,7 @@ blood check
 echo "== blood test"
 blood test
 
-echo "== generate web/shader.json + preview/*.ppm"
+echo "== generate web/shaders/* (json + wgsl + index) + preview/cpu/*.ppm"
 blood run ar.gen.main
 
 echo "== build web/dsp.wasm (wasm32-unknown-unknown, cdylib)"
@@ -22,15 +22,15 @@ echo "== node wasm smoke test"
 node tools/wasm_smoke.mjs
 
 if command -v python3 >/dev/null 2>&1; then
-  python3 tools/ppm2png.py preview >/dev/null && echo "== preview PNGs updated"
+  python3 tools/ppm2png.py preview/cpu >/dev/null && echo "== preview PNGs updated (preview/cpu + preview/contact-sheet.png)"
 fi
 
 if [ -d node_modules/vgpu ]; then
-  echo "== vgpu headless: GPU (Dawn) vs Blood CPU reference"
+  echo "== vgpu headless: GPU (Dawn) vs Blood CPU reference (5 scenes x 3 states)"
   node tools/vgpu_render.mjs
 else
   echo "-- vgpu not installed (npm install): skipping the headless GPU check"
 fi
 
 echo "done. serve:  python3 -m http.server 8791 --directory web   then open http://127.0.0.1:8791/"
-echo "offline audio render:  node tools/vgpu_audio_frames.mjs samples/beat-loop.wav  -> preview/frames/"
+echo "offline audio render:  node tools/vgpu_audio_frames.mjs samples/beat-loop.wav --shader rotozoom --out preview/frames  -> preview/frames/"

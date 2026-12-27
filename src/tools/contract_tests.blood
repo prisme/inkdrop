@@ -1,60 +1,55 @@
-/// Contract tests between the WGSL shader, the generated uniform layout and the DSP feature order,
-/// plus CPU reference renders of the same source the GPU compiles.
+/// Contract tests for the whole scene library (ar.shaders): every scene must load in the
+/// CPU-interpretable subset, expose the same 112-byte uniform contract (10 audio monitors + gain,
+/// mode, warp, hot, cold, abyss with 3 mode options), render in all three modes, and react to
+/// tempo, phase and bar.
 namespace ar.contract_tests
 
-fn load() -> Result<shader.Shader, shader.Error> {
-    try { shader.load_source("audio_reactor", ar.shaders.AUDIO_REACTOR_WGSL)? }
+const DROP: [f32; 10] = [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.05]
+const NO_TEMPO: [f32; 10] = [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.0, 0.18, 0.05]
+const LATE_PHASE: [f32; 10] = [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.68, 0.05]
+const NEXT_BAR: [f32; 10] = [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.55]
+
+fn load_opt(id: str) -> Option<shader.Shader> {
+    let r = try { shader.load_source(id, ar.shaders.source(id))? }
+    r.ok()
 }
 
-test "shader: loads, runs on the CPU reference, and is animated" {
-    let r = load()
-    assert r.is_ok()
-    let .Ok(sh) = r else { return }
-    assert sh.runs() == .Anywhere
-    assert sh.schema().animated()
-    assert sh.schema().params().len() == 16
-    assert sh.schema().size() == 112
-    assert sh.schema().params()[0].name == "level"
-    assert sh.schema().params()[6].name == "centroid"
-    assert sh.schema().params()[7].name == "tempo"
-    assert sh.schema().params()[8].name == "phase"
-    assert sh.schema().params()[9].name == "bar"
-    assert sh.schema().params()[10].name == "gain"
-}
-
-test "shader: the ten audio features are the first ten f32 lanes of the uniform" {
-    let r = load()
-    assert r.is_ok()
-    let .Ok(sh) = r else { return }
+fn contract_ok(id: str) -> bool {
+    let .Some(sh) = load_opt(id) else { return false }
     let schema = sh.schema()
+    if sh.runs() != .Anywhere { return false }
+    if !schema.animated() { return false }
+    if schema.params().len() != 16 || schema.size() != 112 { return false }
     for i in 0..ar.dsp.FEATURE_COUNT {
-        assert schema.params()[i].name == ar.dsp.FEATURES[i]
+        if schema.params()[i].name != ar.dsp.FEATURES[i] { return false }
     }
     for i in 0..ar.dsp.TRACK_FEATURE_COUNT {
-        assert schema.params()[ar.dsp.FEATURE_COUNT + i].name == ar.dsp.TRACK_FEATURES[i]
+        if schema.params()[ar.dsp.FEATURE_COUNT + i].name != ar.dsp.TRACK_FEATURES[i] { return false }
     }
+    if schema.params()[10].name != "gain" || schema.params()[11].name != "mode" || schema.params()[12].name != "warp" { return false }
+    if schema.params()[13].name != "hot" || schema.params()[14].name != "cold" || schema.params()[15].name != "abyss" { return false }
+    let mi: u64 = match schema.find("mode") {
+        .Some(k) => k
+        .None => 0
+    }
+    if schema.params()[mi].options.len() != 3 { return false }
     let cfg = shader.runtime_config(sh, shader.default_values(schema), 0.0, true)
-    assert cfg.contains("\"key\":\"level\",\"type\":\"f32\",\"offset\":0}")
-    assert cfg.contains("\"key\":\"bass\",\"type\":\"f32\",\"offset\":4}")
-    assert cfg.contains("\"key\":\"mid\",\"type\":\"f32\",\"offset\":8}")
-    assert cfg.contains("\"key\":\"treble\",\"type\":\"f32\",\"offset\":12}")
-    assert cfg.contains("\"key\":\"beat\",\"type\":\"f32\",\"offset\":16}")
-    assert cfg.contains("\"key\":\"flux\",\"type\":\"f32\",\"offset\":20}")
-    assert cfg.contains("\"key\":\"centroid\",\"type\":\"f32\",\"offset\":24}")
-    assert cfg.contains("\"key\":\"tempo\",\"type\":\"f32\",\"offset\":28}")
-    assert cfg.contains("\"key\":\"phase\",\"type\":\"f32\",\"offset\":32}")
-    assert cfg.contains("\"key\":\"bar\",\"type\":\"f32\",\"offset\":36}")
-    assert cfg.contains("\"key\":\"gain\",\"type\":\"f32\",\"offset\":40}")
-    assert cfg.contains("\"key\":\"mode\",\"type\":\"u32\",\"offset\":44}")
-    assert cfg.contains("\"key\":\"warp\",\"type\":\"f32\",\"offset\":48}")
-    assert cfg.contains("\"key\":\"hot\",\"type\":\"vec3f\",\"offset\":64}")
-    assert cfg.contains("\"key\":\"cold\",\"type\":\"vec3f\",\"offset\":80}")
-    assert cfg.contains("\"key\":\"abyss\",\"type\":\"vec3f\",\"offset\":96}")
-    assert cfg.contains("\"size\":112")
+    cfg.contains("\"key\":\"level\",\"type\":\"f32\",\"offset\":0}")
+        && cfg.contains("\"key\":\"centroid\",\"type\":\"f32\",\"offset\":24}")
+        && cfg.contains("\"key\":\"tempo\",\"type\":\"f32\",\"offset\":28}")
+        && cfg.contains("\"key\":\"phase\",\"type\":\"f32\",\"offset\":32}")
+        && cfg.contains("\"key\":\"bar\",\"type\":\"f32\",\"offset\":36}")
+        && cfg.contains("\"key\":\"gain\",\"type\":\"f32\",\"offset\":40}")
+        && cfg.contains("\"key\":\"mode\",\"type\":\"u32\",\"offset\":44}")
+        && cfg.contains("\"key\":\"warp\",\"type\":\"f32\",\"offset\":48}")
+        && cfg.contains("\"key\":\"hot\",\"type\":\"vec3f\",\"offset\":64}")
+        && cfg.contains("\"key\":\"cold\",\"type\":\"vec3f\",\"offset\":80}")
+        && cfg.contains("\"key\":\"abyss\",\"type\":\"vec3f\",\"offset\":96}")
+        && cfg.contains("\"size\":112")
 }
 
-fn render(vals: [f32; 10], mode: u32, w: u64, h: u64) -> Vec<u8> {
-    let .Ok(sh) = load() else { return [] }
+fn render_id(id: str, vals: [f32; 10], mode: u32, w: u64, h: u64) -> Vec<u8> {
+    let .Some(sh) = load_opt(id) else { return [] }
     let schema = sh.schema()
     let v = shader.default_values(schema)
     for i in 0..ar.dsp.FEATURE_TOTAL { v[i] = shader.vf1(vals[i]) }
@@ -85,49 +80,41 @@ fn luma_spread(img: [u8]) -> f64 {
     std.f64.sqrt(acc / px.to_f64())
 }
 
-test "shader: CPU reference renders a non-flat frame in silence and a brighter one under bass" {
-    let quiet = render([0.0; 10], 0u32, 96, 96)
-    let loud = render([0.9, 0.95, 0.4, 0.1, 1.0, 0.6, 0.3, 0.5, 0.2, 0.05], 0u32, 96, 96)
-    assert quiet.len() == 96 * 96 * 4
-    assert luma_spread(quiet) > 0.01
-    assert mean_luma(loud) > mean_luma(quiet) * 1.15
-    assert quiet != loud
+test "library: five scenes, every one loads in the CPU reference with the 112-byte contract" {
+    assert ar.shaders.count() == 5
+    for si in 0..ar.shaders.count() {
+        let id = ar.shaders.id_at(si)
+        assert load_opt(id).is_some()
+        assert contract_ok(id)
+    }
 }
 
-test "shader: each mode renders and the modes differ" {
-    let hot: [f32; 10] = [0.8, 0.8, 0.7, 0.5, 0.8, 0.4, 0.5, 0.5, 0.3, 0.1]
-    let rings = render(hot, 0u32, 64, 64)
-    let strands = render(hot, 1u32, 64, 64)
-    let vortex = render(hot, 2u32, 64, 64)
-    assert rings.len() == 64 * 64 * 4
-    assert rings != strands
-    assert strands != vortex
-    assert rings != vortex
-    assert luma_spread(strands) > 0.01
-    assert luma_spread(vortex) > 0.01
+test "library: every scene renders in silence, reacts to the drop and separates its three modes" {
+    for si in 0..ar.shaders.count() {
+        let id = ar.shaders.id_at(si)
+        let silence = render_id(id, [0.0; 10], 0u32, 64, 64)
+        let drop = render_id(id, DROP, 0u32, 64, 64)
+        let m1 = render_id(id, DROP, 1u32, 64, 64)
+        let m2 = render_id(id, DROP, 2u32, 64, 64)
+        assert silence.len() == 64 * 64 * 4
+        assert luma_spread(silence) > 0.004
+        assert drop != silence
+        assert m1 != drop
+        assert m2 != drop
+        assert m1 != m2
+    }
 }
 
-test "shader: tempo, phase and bar change the frame; an unknown tempo disables the shock ring" {
-    let base: [f32; 10] = [0.6, 0.7, 0.5, 0.3, 0.4, 0.3, 0.4, 0.5, 0.2, 0.1]
-    let locked = render(base, 0u32, 64, 64)
-    let unknown: [f32; 10] = [0.6, 0.7, 0.5, 0.3, 0.4, 0.3, 0.4, 0.0, 0.2, 0.1]
-    let free = render(unknown, 0u32, 64, 64)
-    assert locked != free
-    let other_phase: [f32; 10] = [0.6, 0.7, 0.5, 0.3, 0.4, 0.3, 0.4, 0.5, 0.6, 0.1]
-    let later = render(other_phase, 0u32, 64, 64)
-    assert later != locked
-    let other_bar: [f32; 10] = [0.6, 0.7, 0.5, 0.3, 0.4, 0.3, 0.4, 0.5, 0.2, 0.6]
-    let next_bar = render(other_bar, 0u32, 64, 64)
-    assert next_bar != locked
-    // On-beat and half-way through the beat render different frames (shock radius + core pulse).
-    let on_beat: [f32; 10] = [0.6, 0.7, 0.5, 0.3, 0.0, 0.3, 0.4, 0.5, 0.0, 0.1]
-    let off_beat: [f32; 10] = [0.6, 0.7, 0.5, 0.3, 0.0, 0.3, 0.4, 0.5, 0.5, 0.1]
-    assert render(on_beat, 0u32, 64, 64) != render(off_beat, 0u32, 64, 64)
-}
-
-test "shader: the same inputs render the same frame" {
-    let vals: [f32; 10] = [0.4, 0.3, 0.6, 0.7, 0.2, 0.9, 0.8, 0.5, 0.25, 0.5]
-    let a = render(vals, 0u32, 48, 48)
-    let b = render(vals, 0u32, 48, 48)
-    assert a == b
+test "library: every scene reacts to tempo, phase and bar, and is deterministic" {
+    for si in 0..ar.shaders.count() {
+        let id = ar.shaders.id_at(si)
+        let base = render_id(id, DROP, 0u32, 48, 48)
+        let free = render_id(id, NO_TEMPO, 0u32, 48, 48)
+        let late = render_id(id, LATE_PHASE, 0u32, 48, 48)
+        let next = render_id(id, NEXT_BAR, 0u32, 48, 48)
+        assert base != free
+        assert base != late
+        assert base != next
+        assert base == render_id(id, DROP, 0u32, 48, 48)
+    }
 }

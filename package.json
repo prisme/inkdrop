@@ -3,13 +3,15 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "Node-side GPU verification for the Audio Reactor shader (vgpu headless) + wasm smoke tests",
+  "description": "Scene library (5 demoscene WGSL shaders in Blood): Node-side GPU verification with vgpu (headless) + wasm smoke tests + track analysis",
   "scripts": {
     "smoke": "node tools/wasm_smoke.mjs",
     "vgpu:doctor": "vgpu doctor",
-    "vgpu:check": "vgpu check web/shader.wgsl",
+    "vgpu:check": "for f in web/shaders/*.wgsl; do vgpu check \"$f\" || exit 1; done",
     "vgpu:verify": "node tools/vgpu_render.mjs",
-    "vgpu:frames": "node tools/vgpu_audio_frames.mjs samples/beat-loop.wav"
+    "vgpu:frames": "node tools/vgpu_audio_frames.mjs samples/beat-loop.wav --shader reactor --out preview/frames",
+    "vgpu:scenes": "node tools/vgpu_render.mjs --write",
+    "analyze": "node tools/analyze_track.mjs"
   },
   "dependencies": {
     "@vgpu/wgsl": "^0.7.1",

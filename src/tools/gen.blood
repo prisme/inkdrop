@@ -1,11 +1,29 @@
 namespace ar.gen
 
-// Build-time generator (native, `blood run ar.gen.main`). It loads the WGSL source through the
-// `shader` package (which validates it against the CPU-interpretable subset and derives the
-// control schema), then writes the artifacts the browser host consumes:
-//   web/shader.json          runtime_config: uniform layout, default values, assembled WGSL
-//   web/shader.wgsl          the assembled module on its own, for inspection and debugging
-//   preview/*.ppm            CPU reference frames (same source, no GPU) for quick looks
+// Build-time generator (native, `blood run ar.gen.main`). For every scene in ar.shaders it loads
+// the WGSL through the `shader` package (CPU-subset check + control schema) and writes:
+//   web/shaders/<id>.json   runtime_config: uniform layout, default values, assembled WGSL
+//   web/shaders/<id>.wgsl   the assembled module on its own
+//   web/shaders/index.json  gallery manifest: id, name, about, mode labels, size
+//   preview/cpu/<id>-<state>.ppm   CPU reference frames (silence, drop, rich)
+
+const W: u64 = 360
+const H: u64 = 224
+
+// Feature order: level bass mid treble beat flux centroid tempo phase bar.
+fn state_feat(i: u64) -> [f32; 10] {
+    if i == 0 {
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    } else if i == 1 {
+        [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.05]
+    } else {
+        [0.78, 0.62, 0.74, 0.52, 0.65, 0.5, 0.56, 0.62, 0.55, 0.3]
+    }
+}
+
+fn state_mode(i: u64) -> u32 { if i == 2 { 1u32 } else { 0u32 } }
+fn state_time(i: u64) -> f32 { if i == 2 { 2.5 } else { 1.25 } }
+fn state_name(i: u64) -> str { if i == 0 { "silence" } else if i == 1 { "drop" } else { "rich" } }
 
 fn render(sh: shader.Shader, feat: [f32; 10], mode: u32, w: u64, h: u64, t: f32) -> Vec<u8> needs { std.sys.Stdio } {
     let schema = sh.schema()
@@ -32,35 +50,58 @@ fn write_ppm(path: str, w: u64, h: u64, rgba: [u8]) needs { std.sys.Fs } fails {
     std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b))?
 }
 
-pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let res: Result<shader.Shader, shader.Error> = try shader.load_source("audio_reactor", ar.shaders.AUDIO_REACTOR_WGSL)
+fn gen_one(i: u64, first: bool, mut m: std.bytes.Bytes) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let id = ar.shaders.id_at(i)
+    let res: Result<shader.Shader, shader.Error> = try shader.load_source(id, ar.shaders.source(id))
     let sh = match res {
         .Ok(s) => s
         .Err(e) => {
-            std.sys.Stdio.eprintln("shader rejected: ${e.text()}")
-            return
+            std.sys.Stdio.eprintln("shader ${id} rejected: ${e.text()}")
+            return 1
         }
     }
     let schema = sh.schema()
     let vals = shader.default_values(schema)
     let cfg = shader.runtime_config(sh, vals, 0.0, true)
-    std.sys.write_text("web/shader.json", cfg)?
-    std.sys.write_text("web/shader.wgsl", sh.wgsl())?
-    let report: str = "shader ${schema.meta.name}: ${schema.params().len()} params, ${schema.size()} uniform bytes, wgsl ${sh.wgsl().len()} bytes\n"
-    for p in schema.params() {
-        report.push("  ${p.name} (${p.folder} ${p.label}) default ${p.default}\n")
+    std.sys.write_text("web/shaders/${id}.json", cfg)?
+    std.sys.write_text("web/shaders/${id}.wgsl", sh.wgsl())?
+    // Gallery manifest entry (id, name, about, mode labels, size).
+    let mode_idx: u64 = match schema.find("mode") {
+        .Some(k) => k
+        .None => 0
     }
-    std.sys.Stdio.write_out(report)?
-    // CPU reference previews
-    let w: u64 = 480
-    let h: u64 = 300
-    let silence: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    let drop: [f32; 10] = [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.05]
-    let busy: [f32; 10] = [0.72, 0.35, 0.8, 0.75, 0.3, 0.7, 0.78, 0.72, 0.62, 0.42]
-    write_ppm("preview/01-silence.ppm", w, h, render(sh, silence, 0u32, w, h, 1.25))?
-    write_ppm("preview/02-drop-rings.ppm", w, h, render(sh, drop, 0u32, w, h, 1.25))?
-    write_ppm("preview/03-drop-strands.ppm", w, h, render(sh, drop, 1u32, w, h, 1.25))?
-    write_ppm("preview/04-drop-vortex.ppm", w, h, render(sh, drop, 2u32, w, h, 1.25))?
-    write_ppm("preview/05-busy-rings.ppm", w, h, render(sh, busy, 0u32, w, h, 2.5))?
-    std.sys.Stdio.write_out("wrote web/shader.json, web/shader.wgsl, preview/*.ppm\n")?
+    let mp = schema.params()[mode_idx]
+    if !first { m.push_str(",") }
+    m.push_str("{\"id\":")
+    std.json.push_str(mut m, id)
+    m.push_str(",\"name\":")
+    std.json.push_str(mut m, schema.meta.name)
+    m.push_str(",\"about\":")
+    std.json.push_str(mut m, schema.meta.about)
+    m.push_str(",\"modes\":[")
+    for j in 0..mp.options.len() {
+        if j > 0 { m.push_str(",") }
+        std.json.push_str(mut m, mp.options[j])
+    }
+    m.push_str("],\"size\":${schema.size()},\"wgsl\":\"shaders/${id}.wgsl\",\"json\":\"shaders/${id}.json\"}")
+    // CPU reference frames for the three preview states.
+    for st in 0..3u64 {
+        let img = render(sh, state_feat(st), state_mode(st), W, H, state_time(st))
+        write_ppm("preview/cpu/${id}-${state_name(st)}.ppm", W, H, img)?
+    }
+    std.sys.Stdio.write_out("  ${id}: ${schema.meta.name} · ${schema.params().len()} params · ${schema.size()} o · wgsl ${sh.wgsl().len()} o\n")?
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let m = std.bytes.Bytes.new()
+    m.push_str("[")
+    let failed: u64 = 0
+    for i in 0..ar.shaders.count() {
+        failed += gen_one(i, i == 0, mut m)?
+    }
+    m.push_str("]")
+    std.sys.write_text("web/shaders/index.json", std.bytes.Bytes.into_str_lossy(move m))?
+    std.sys.Stdio.write_out("wrote web/shaders/* (${ar.shaders.count()} scenes, ${failed} rejected), preview/cpu/*.ppm\n")?
+    if failed > 0 { 1u8 } else { 0u8 }
 }

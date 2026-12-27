@@ -2,9 +2,10 @@
 //   samples/*.wav --(web/dsp.wasm, the same Blood analyser as the live host)--> 7 features @ 60 fps
 //                 --(vgpu + Dawn on web/shader.wgsl)--> PNG frames + contact sheet
 //
-//   node tools/vgpu_audio_frames.mjs [samples/beat-loop.wav] [--every 20] [--mode 0]
+//   node tools/vgpu_audio_frames.mjs [samples/beat-loop.wav] [--shader reactor] [--mode 0]
+//                                   [--every 20] [--from 0] [--length 0] [--out preview/frames]
 //
-// Writes preview/frames/frame-XX.png (every `every` frames) and preview/frames/sheet.png.
+// Writes <out>/frame-XXX.png (every `every` frames) and <out>/sheet.png.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,6 +25,14 @@ const opt = (name, fb) => {
 const wavPath = argv.find((a) => a.endsWith('.wav')) || path.join(root, 'samples', 'beat-loop.wav')
 const EVERY = opt('--every', 20)
 const MODE = opt('--mode', 0)
+const FROM = opt('--from', 0)
+const LENGTH = opt('--length', 0)
+const strOpt = (name, fb) => {
+  const i = argv.indexOf(name)
+  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fb
+}
+const SHADER = strOpt('--shader', 'reactor')
+const OUT_REL = strOpt('--out', 'preview/frames')
 const FPS = 60
 const W = 360
 const H = 225
@@ -87,17 +96,17 @@ function features() {
 }
 
 // ---------------------------------------------------------------- vgpu render
-const cfg = JSON.parse(readFileSync(path.join(root, 'web', 'shader.json'), 'utf8'))
-const wgsl = readFileSync(path.join(root, 'web', 'shader.wgsl'), 'utf8')
+const cfg = JSON.parse(readFileSync(path.join(root, 'web', 'shaders', `${SHADER}.json`), 'utf8'))
+const wgsl = readFileSync(path.join(root, 'web', 'shaders', `${SHADER}.wgsl`), 'utf8')
 const gpu = await init()
 const out = target(gpu, { size: [W, H] })
 const fx = effect(gpu, prepareShader(wgsl), {
-  label: 'audio-reactor',
+  label: 'scene-' + SHADER,
   entry: { fragment: 'shader_fs' },
   set: buildSet(cfg, [0, 0, 0, 0, 0, 0, 0], { mode: MODE, time: 0, w: W, h: H }),
 })
 
-const framesDir = path.join(root, 'preview', 'frames')
+const framesDir = path.join(root, OUT_REL)
 mkdirSync(framesDir, { recursive: true })
 // Tempo: offline reading of the whole WAV (same engine as the live analyzer), then the shared
 // phase-locked tracker advances per frame from the wasm beat markers.
@@ -110,21 +119,26 @@ if (reading) {
   console.log('offline tempo: no reading — tempo/phase/bar stay 0')
 }
 
-const total = Math.round((wav.pcm.length / wav.sampleRate) * FPS)
+const totalAll = Math.round((wav.pcm.length / wav.sampleRate) * FPS)
 const hop = wav.sampleRate / FPS
 const picks = []
 let acc = 0
 let peak = { bass: 0, beat: 0, treble: 0, mid: 0 }
+const sums = { bass: 0, mid: 0, treble: 0, level: 0, beat: 0 }
 let prevBeat = 0
 const log = []
+const f0 = Math.round(FROM * FPS)
+const total = LENGTH ? Math.min(totalAll, f0 + Math.round(LENGTH * FPS)) : totalAll
+if (FROM > 0) cursor = Math.floor(FROM * wav.sampleRate)
 
-for (let f = 0; f < total; f++) {
+for (let f = f0; f < total; f++) {
   acc += hop
   const advance = Math.floor(acc)
   acc -= advance
   pushChunk(advance)
   const feat = features()
   const t = f / FPS
+  sums.level += feat[0]; sums.bass += feat[1]; sums.mid += feat[2]; sums.treble += feat[3]; if (feat[4] > 0.5) sums.beat++
   // Rising edge of the wasm beat feature = a beat marker on the audio clock (t).
   if (feat[4] > 0.5 && prevBeat <= 0.5) tracker.kick(feat[4], t)
   prevBeat = feat[4]
@@ -133,11 +147,11 @@ for (let f = 0; f < total; f++) {
   for (let k = 0; k < 10; k++) peak[FEATURES[k]] = Math.max(peak[FEATURES[k]] ?? 0, feat10[k])
   fx.set(buildSet(cfg, feat10, { mode: MODE, time: t, w: W, h: H }))
   fx.draw(out)
-  if (f % EVERY === 0) {
+  if ((f - f0) % EVERY === 0) {
     const pixels = Uint8Array.from(await out.color.read({ mipLevel: 0, region: 'all' }))
     const png = new PNG({ width: W, height: H })
     png.data.set(pixels)
-    const name = `frame-${String(f).padStart(3, '0')}.png`
+    const name = `frame-${String(f - f0).padStart(3, '0')}.png`
     writeFileSync(path.join(framesDir, name), PNG.sync.write(png))
     picks.push({ f, pixels, name, feat: feat10 })
     const r = (x) => x.toFixed(2)
@@ -161,7 +175,9 @@ for (let k = 0; k < picks.length; k++) {
 }
 writeFileSync(path.join(framesDir, 'sheet.png'), PNG.sync.write(sheet))
 
-console.log(`rendered ${total} frames @ ${FPS} fps from ${path.relative(root, wavPath)} (${(wav.pcm.length / wav.sampleRate).toFixed(2)} s, ${wav.sampleRate} Hz)`)
+const n = Math.max(total - f0, 1)
+console.log(`rendered ${total - f0} frames @ ${FPS} fps · scene ${SHADER} · ${path.relative(root, wavPath)} [${FROM.toFixed(1)}s → ${(total / FPS).toFixed(1)}s] (${wav.sampleRate} Hz)`)
 console.log(`peaks: bass ${peak.bass.toFixed(2)} mid ${peak.mid.toFixed(2)} treble ${peak.treble.toFixed(2)} beat ${peak.beat.toFixed(2)} tempo ${peak.tempo.toFixed(2)} bpm ${tracker.bpm.toFixed(0)}`)
+console.log(`means: level ${(sums.level / n).toFixed(2)} bass ${(sums.bass / n).toFixed(2)} mid ${(sums.mid / n).toFixed(2)} treble ${(sums.treble / n).toFixed(2)} · onsets ${(sums.beat / (n / FPS) * 60).toFixed(0)}/min`)
 console.log(log.join('\n'))
-console.log(`\nwrote ${picks.length} frames + sheet to preview/frames/ (${cols}x${rows} cells)`)
+console.log(`\nwrote ${picks.length} frames + sheet to ${OUT_REL}/ (${cols}x${rows} cells)`)

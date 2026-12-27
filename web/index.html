@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Audio Reactor — Blood → WebGPU</title>
+<title>Démo — 5 scènes audio-réactives · Blood → WebGPU</title>
 <style>
   :root {
     --hot: #ff2d55;
@@ -53,6 +53,9 @@
   .banner { position: fixed; z-index: 5; left: 50%; top: 22px; transform: translateX(-50%); max-width: min(720px, 92vw); background: rgba(255, 45, 85, 0.14); border: 1px solid rgba(255, 45, 85, 0.45); color: #ffd9df; border-radius: 12px; padding: 10px 14px; font: 500 12.5px/1.45 var(--mono); backdrop-filter: blur(12px); display: none; white-space: pre-wrap; }
   .banner.show { display: block; }
   .hint { font: 500 11px/1.4 var(--mono); color: var(--muted); }
+  @media (max-width: 1000px) {
+    .footer { top: 134px; }
+  }
   @media (max-width: 720px) {
     .footer { display: none; }
     .bottom { padding: 12px; gap: 10px; }
@@ -65,10 +68,11 @@
 
 <div class="hud top">
   <div class="brand">
-    <b><i>◉</i> Audio Reactor</b>
-    <span>Blood wasm (spectre) + tempo → WebGPU / WGSL</span>
+    <b><i>◉</i> Démo · 5 scènes</b>
+    <span id="about">Blood wasm (spectre) + tempo → WebGPU / WGSL</span>
   </div>
   <div class="sources">
+    <div class="seg" id="scenes" role="group" aria-label="Scène"></div>
     <div class="seg" id="sources" role="group" aria-label="Source audio">
       <button data-source="demo" aria-pressed="false">Démo</button>
       <button data-source="mic" aria-pressed="false">Micro</button>
@@ -92,7 +96,7 @@
     <div class="meters" id="meters"></div>
   </section>
   <section class="panel controls" aria-label="Shader controls">
-    <h2>Reactor · uniform layout WebGPU</h2>
+    <h2 id="sceneTitle">Scène · uniform 112 o</h2>
     <div class="line">
       <label>mode</label>
       <div class="seg" id="modes" role="group" aria-label="Mode">
@@ -103,7 +107,7 @@
     </div>
     <div class="line"><label for="gain">gain</label><input id="gain" type="range" min="0" max="2" step="0.01" value="1"></div>
     <div class="line"><label for="warp">warp</label><input id="warp" type="range" min="0.2" max="2.5" step="0.01" value="1"></div>
-    <div class="hint">1ᵉʳ clic = démarrage de l'AudioContext. 10 f32 audio en tête du buffer d'uniform : 7 écrits par le wasm Blood, 3 par le tempo tracker (tempo, phase, bar).</div>
+    <div class="hint">5 scènes, même contrat d'uniform (112 o) : 10 f32 audio en tête (7 du wasm Blood, 3 du tempo tracker), puis gain, mode, warp et 3 couleurs. Changer de scène ne coupe pas l'audio.</div>
   </section>
 </div>
 

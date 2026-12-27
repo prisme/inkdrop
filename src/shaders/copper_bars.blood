@@ -1,0 +1,131 @@
+namespace ar.shaders
+
+/// Copper Bars — Amiga copper raster bars (OCS, 1986+) and Kefrens ribbons.
+/// Three modes: kefrens (vertical ribbon bars, mirrored floor), raster (horizontal copper bars
+/// drifting on a per-row sine) and spectrum (16-bar analyser with three band lobes).
+pub const COPPER_BARS_WGSL: str = r#"// @shader name("Copper Bars") tags(demoscene, copper, animated)
+// @about("Amiga copper raster bars and Kefrens ribbons: the 1986 copper list, replayed by bass, mid and the beat.")
+struct Params {
+  // @folder("Audio")
+  // @monitor label("Level")
+  level: f32,
+  // @monitor label("Bass")
+  bass: f32,
+  // @monitor label("Mid")
+  mid: f32,
+  // @monitor label("Treble")
+  treble: f32,
+  // @monitor label("Beat")
+  beat: f32,
+  // @monitor label("Flux")
+  flux: f32,
+  // @monitor label("Centroid")
+  centroid: f32,
+  // @monitor label("Tempo")
+  tempo: f32,
+  // @monitor label("Phase")
+  phase: f32,
+  // @monitor label("Bar")
+  bar: f32,
+  // @folder("Copper")
+  // @range(0, 2) step(0.01) default(1) label("Gain")
+  gain: f32,
+  // @enum(kefrens, raster, spectrum) default(kefrens)
+  mode: u32,
+  // @range(0.2, 2.5) step(0.01) default(1) label("Warp")
+  warp: f32,
+  // @color default(#ff7a1f) label("Copper")
+  hot: vec3f,
+  // @color default(#ffe6b0) label("Flare")
+  cold: vec3f,
+  // @color default(#0a0507) label("Abyss")
+  abyss: vec3f,
+}
+
+fn ramp(v: f32, hotc: vec3f, coldc: vec3f, darkc: vec3f) -> vec3f {
+  let a = mix(darkc * 1.4, hotc, smoothstep(0.0, 0.55, v));
+  return mix(a, coldc, smoothstep(0.62, 1.0, v));
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let t = frame.time;
+  let p = aspect_uv(px);
+  let hotc = srgb_to_linear(params.hot);
+  let coldc = srgb_to_linear(params.cold);
+  let darkc = srgb_to_linear(params.abyss);
+  let bass = clamp(params.bass, 0.0, 1.0);
+  let mid = clamp(params.mid, 0.0, 1.0);
+  let treb = clamp(params.treble, 0.0, 1.0);
+  let beat = clamp(params.beat, 0.0, 1.0);
+  let level = clamp(params.level, 0.0, 1.0);
+  let tempo = clamp(params.tempo, 0.0, 1.0);
+  let phase = clamp(params.phase, 0.0, 1.0);
+  let bar = clamp(params.bar, 0.0, 1.0);
+  let lock = smoothstep(0.0, 0.06, tempo);
+  let drive = 1.0 + (tempo - 0.5) * 0.9 * lock;
+  let pulse = pow(0.5 + 0.5 * cos(phase * TAU), 4.0);
+  let energy = 0.30 * bass + 0.34 * mid + 0.20 * treb + 0.16 * level;
+  let tt = t * drive;
+  let r0 = length(p);
+  var col = darkc * (0.5 + 0.6 * exp(-r0 * 1.8));
+
+  // Vertical bars: 16 columns across the short side.
+  let gx = (p.x + 0.8) * 10.0;
+  let bi = floor(gx) - 8.0;
+  let f = fract(gx) - 0.5;
+  let yb = -0.30;
+  // Kefrens ribbon (mode 0): bars centred on a travelling double sine, one phase per bar.
+  let kp = bi * 0.42;
+  let kcy = 0.19 * sin(kp + tt * 1.2) + 0.07 * sin(kp * 1.9 - tt * 0.8 + bass * 2.4);
+  let khh = 0.055 + 0.060 * mid + 0.030 * bass + 0.020 * pulse * lock;
+  let top_k = kcy + khh;
+  let bot_k = kcy - khh;
+  // Spectrum bars (mode 2): three band lobes across the columns, jittered per bar.
+  let u = (bi + 8.5) / 16.0;
+  let e1 = exp(-pow((u - 0.20) * 5.0, 2.0));
+  let e2 = exp(-pow((u - 0.52) * 4.6, 2.0));
+  let e3 = exp(-pow((u - 0.84) * 5.4, 2.0));
+  let env = bass * e1 + mid * e2 + treb * e3;
+  let jit = 0.35 + 0.65 * hash11(bi * 1.73 + 9.5);
+  let top_s = yb + 0.05 + (env * jit * 0.62 + 0.10 * beat) * (0.55 + 0.45 * level);
+  let top = select(top_s, top_k, params.mode == 0u);
+  let bot = select(yb, bot_k, params.mode == 0u);
+  let edge = 1.0 - smoothstep(0.33, 0.45, abs(f));
+  let height = max(top - bot, 0.001);
+  let vv = clamp((p.y - bot) / height, 0.0, 1.0);
+  let inside = edge * step(bot, p.y) * step(p.y, top);
+  // Kefrens bars glow from their centre line, spectrum bars climb from the floor.
+  let gv = select(vv, 1.0 - abs(vv * 2.0 - 1.0), params.mode == 0u);
+  let grad = ramp(gv, hotc, coldc, darkc) * (0.72 + 0.62 * gv);
+  let tip = coldc * exp(-abs(vv * 2.0 - 1.0) * 14.0) * 0.55;
+  // Floor reflection: mirror about the baseline, with a ripple that scales with mid.
+  let my = 2.0 * yb - p.y;
+  let my2 = my + 0.010 * sin(p.y * 34.0 + tt * 2.2) * (0.35 + mid);
+  let vr = clamp((my2 - bot) / height, 0.0, 1.0);
+  let inref = edge * step(yb - 0.36, p.y) * step(p.y, yb) * step(bot, my2) * step(my2, top);
+  let refl = ramp(vr, hotc, coldc, darkc) * exp(-(yb - p.y) * 8.0) * 0.55;
+  let vertical = (grad + tip) * inside * (0.55 + 0.55 * energy) + refl * inref * (0.5 + 0.4 * level);
+
+  // Raster copper bars (mode 1): 9 horizontal bars drifting on a per-row sine.
+  let gy = (p.y + 0.5) * 9.0;
+  let ri = floor(gy);
+  let rf = fract(gy) - 0.5;
+  let cy = 0.24 * sin(ri * 0.9 + tt * 1.4 + bass * 1.6) + 0.08 * sin(ri * 1.7 - tt * 0.9);
+  let th = 0.16 + 0.08 * mid + 0.06 * pulse * lock;
+  let rd = (rf - cy) / th;
+  let rv2 = clamp(1.0 - abs(rd), 0.0, 1.0);
+  let rmask = step(abs(rd), 1.0) * (1.0 - smoothstep(0.82, 1.0, abs(rd)));
+  let rast = ramp(rv2, hotc, coldc, darkc) * (0.55 + 0.7 * rv2) * rmask * (0.6 + 0.5 * energy);
+
+  let outv = select(vertical, rast, params.mode == 1u);
+  col += outv * params.gain;
+  col += hotc * beat * 0.10 * exp(-r0 * 1.4) * params.gain;
+  // Per-bar copper drift: a slow diagonal shimmer, then CRT scanlines and vignette.
+  col += coldc * 0.05 * (0.5 + 0.5 * sin(p.x * 3.0 + p.y * 4.0 + tt * 0.4 + bar * TAU)) * exp(-r0 * 2.0);
+  col *= 0.88 + 0.12 * sin(px.y * PI);
+  col *= 1.0 - 0.42 * smoothstep(0.30, 0.70, r0);
+  let m = col / (1.0 + col * 0.45);
+  let outc = linear_to_srgb(clamp(m, vec3f(0.0), vec3f(1.0)));
+  return vec4f(clamp(outc + vec3f(grain(px, 0.008)), vec3f(0.0), vec3f(1.0)), 1.0);
+}
+"#

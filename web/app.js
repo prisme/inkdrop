@@ -72,6 +72,7 @@ let layout = new Map()
 let paramsBytes = null
 let paramsView = null
 let cfg = null
+const scenes = { list: [], current: null }
 
 const frame = new Float32Array(8)
 const pointer = { x: 0.5, y: 0.5 }
@@ -101,14 +102,18 @@ function setParam(key, value) {
 
 // ---------------------------------------------------------------- boot
 async function boot() {
-  status.stage = 'loading shader'
-  // no-store: the generated artifacts change on every build; never serve a stale cached copy
-  cfg = await (await fetch('./shader.json', { cache: 'no-store' })).json()
-  layout = new Map()
-  paramsBytes = new ArrayBuffer(cfg.size)
-  paramsView = new DataView(paramsBytes)
-  for (const slot of cfg.layout) layout.set(slot.key, slot)
-  for (const slot of cfg.layout) setParam(slot.key, cfg.values[slot.key] ?? 0)
+  status.stage = 'loading library'
+  const manifest = await (await fetch('./shaders/index.json', { cache: 'no-store' })).json()
+  scenes.list = manifest
+  for (const sc of manifest) {
+    const b = document.createElement('button')
+    b.textContent = sc.name
+    b.dataset.scene = sc.id
+    b.setAttribute('aria-pressed', 'false')
+    b.addEventListener('click', () => selectScene(sc.id))
+    $('#scenes').appendChild(b)
+  }
+  status.scenes = manifest.map((sc) => sc.id)
 
   status.stage = 'loading wasm'
   const wasm = await WebAssembly.instantiate(await (await fetch('./dsp.wasm', { cache: 'no-store' })).arrayBuffer(), {})
@@ -133,24 +138,41 @@ async function boot() {
   context = canvas.getContext('webgpu')
   format = navigator.gpu.getPreferredCanvasFormat()
   context.configure({ device, format, alphaMode: 'opaque' })
+  frameBuf = device.createBuffer({ label: 'frame', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+
+  const want = new URLSearchParams(location.search).get('scene')
+  await loadScene(manifest.some((sc) => sc.id === want) ? want : manifest[0].id)
+  status.stage = 'ready'
+  requestAnimationFrame(tick)
+}
+
+// One scene from the library: fetch its runtime_config (no-store), rebuild the Params buffer,
+// the pipeline and the bind group, then re-sync the controls. Audio and the wasm keep running.
+async function loadScene(id) {
+  const meta = scenes.list.find((sc) => sc.id === id) || scenes.list[0]
+  const next = await (await fetch('./' + meta.json, { cache: 'no-store' })).json()
+  cfg = next
+  layout = new Map()
+  paramsBytes = new ArrayBuffer(cfg.size)
+  paramsView = new DataView(paramsBytes)
+  for (const slot of cfg.layout) layout.set(slot.key, slot)
+  for (const slot of cfg.layout) setParam(slot.key, cfg.values[slot.key] ?? 0)
 
   const module = device.createShaderModule({ code: cfg.wgsl })
-  const info2 = await module.getCompilationInfo()
-  const errs = info2.messages.filter((m) => m.type === 'error')
-  if (errs.length) throw new Error('WGSL invalide:\n' + errs.map((m) => `L${m.lineNum}:${m.linePos} ${m.message}`).join('\n'))
-  const warns = info2.messages.filter((m) => m.type === 'warning')
+  const info = await module.getCompilationInfo()
+  const errs = info.messages.filter((m) => m.type === 'error')
+  if (errs.length) throw new Error(`WGSL invalide (${meta.id}):\n` + errs.map((m) => `L${m.lineNum}:${m.linePos} ${m.message}`).join('\n'))
+  const warns = info.messages.filter((m) => m.type === 'warning')
   if (warns.length) console.warn('WGSL warnings', warns)
 
   pipeline = await device.createRenderPipelineAsync({
-    label: 'audio-reactor',
+    label: 'scene-' + meta.id,
     layout: 'auto',
     vertex: { module, entryPoint: 'shader_vs' },
     fragment: { module, entryPoint: 'shader_fs', targets: [{ format }] },
     primitive: { topology: 'triangle-list' },
   })
-
-  frameBuf = device.createBuffer({ label: 'frame', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
-  paramBuf = device.createBuffer({ label: 'params', size: cfg.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+  paramBuf = device.createBuffer({ label: 'params-' + meta.id, size: cfg.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
   bindGroup = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
     entries: [
@@ -158,8 +180,32 @@ async function boot() {
       { binding: 1, resource: { buffer: paramBuf, size: cfg.size } },
     ],
   })
-  status.stage = 'ready'
-  requestAnimationFrame(tick)
+
+  scenes.current = meta
+  status.scene = meta.id
+  status.sceneName = meta.name
+  const modeBtns = [...document.querySelectorAll('#modes button')]
+  modeBtns.forEach((b, i) => {
+    b.textContent = meta.modes[i] ?? 'mode ' + i
+    b.hidden = i >= meta.modes.length
+    b.setAttribute('aria-pressed', String(i === 0))
+  })
+  $('#gain').value = cfg.values.gain ?? 1
+  $('#warp').value = cfg.values.warp ?? 1
+  $('#about').textContent = meta.about || ''
+  $('#sceneTitle').textContent = meta.name + ' · uniform ' + cfg.size + ' o'
+  for (const b of document.querySelectorAll('#scenes button')) b.setAttribute('aria-pressed', String(b.dataset.scene === meta.id))
+}
+
+async function selectScene(id) {
+  if (scenes.current && scenes.current.id === id) return
+  banner('')
+  try {
+    await loadScene(id)
+  } catch (err) {
+    status.error = String(err?.stack || err)
+    banner('Scène « ' + id + ' » impossible : ' + (err?.message || err))
+  }
 }
 
 // ---------------------------------------------------------------- render loop
@@ -595,9 +641,11 @@ $('#warp').addEventListener('input', (e) => setParam('warp', Number(e.target.val
 
 // automation helpers
 status.selectSource = selectSource
+status.selectScene = selectScene
+status.scenes = () => scenes.list.map((sc) => sc.id)
 status.setParam = setParam
 status.startFile = startFile
-status.snapshot = () => ({ stage: status.stage, source: status.source, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
+status.snapshot = () => ({ stage: status.stage, scene: status.scene, source: status.source, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
 // Manual frame pump: advances the loop synchronously (used by tests in headless browsers where
 // requestAnimationFrame and timers are throttled). Audio still arrives from the worklet in real time.
 status.pump = (frames = 30, dtMs = 16.7) => {

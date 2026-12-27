@@ -2,7 +2,7 @@
 """Convert the CPU reference PPM (P6) frames from `blood run ar.gen.main` to PNG and build a
 contact sheet. Stdlib only (zlib + struct): no Pillow/numpy needed.
 
-    python3 tools/ppm2png.py [preview_dir]
+    python3 tools/ppm2png.py [preview/cpu]
 """
 import glob
 import os
@@ -52,7 +52,7 @@ def png_bytes(w, h, rgb):
 
 
 def main():
-    d = sys.argv[1] if len(sys.argv) > 1 else 'preview'
+    d = sys.argv[1] if len(sys.argv) > 1 else 'preview/cpu'
     ppms = sorted(glob.glob(os.path.join(d, '*.ppm')))
     frames = []
     for p in ppms:
@@ -66,7 +66,7 @@ def main():
     if not frames:
         return
     w, h, _ = frames[0]
-    cols = 3
+    cols = 3  # one row per shader: silence | drop | rich
     rows = (len(frames) + cols - 1) // cols
     sheet = bytearray(b'\x0a\x0a\x10' * (w * cols * h * rows))
     sw = w * cols
@@ -75,7 +75,7 @@ def main():
         for y in range(fh):
             dst = ((oy + y) * sw + ox) * 3
             sheet[dst:dst + fw * 3] = rgb[y * fw * 3:(y + 1) * fw * 3]
-    out = os.path.join(d, 'contact-sheet.png')
+    out = os.path.join(os.path.dirname(os.path.normpath(d)), 'contact-sheet.png')
     with open(out, 'wb') as f:
         f.write(png_bytes(sw, h * rows, bytes(sheet)))
     print('sheet', out, sw, h * rows)
