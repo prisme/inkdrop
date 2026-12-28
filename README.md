@@ -160,9 +160,25 @@ aucun débordement horizontal, canvas 780×488 px pour un DPR 3).
   40–44 px, sliders à pouce 22 px, `#about` sur 2 lignes max.
 - **audio iOS** : `navigator.audioSession.type = 'playback'` (le commutateur silencieux ne coupe
   plus le son), `AudioContext.resume()` appelé **synchroniquement dans le geste** avant tout
-  `await` (Safari suspend un contexte créé hors geste), reprise auto au `visibilitychange` et au
+  `await` (Safari suspend un contexte créé hors geste), + buffer silencieux d'1 échantillon joué
+  dans le geste (déverrouillage classique iOS), reprise auto au `visibilitychange` et au
   `pointerdown` suivant (verrouillage / arrière-plan → état `interrupted`), bandeau « Son en pause —
   touchez l'écran pour reprendre ».
+- **chemin audio découplé du worklet** (correctif « pas de son sur iOS », 27-12) : le son ne passe
+  plus *à travers* l'AudioWorklet. Le graphe est
+  `sources → bus → master (volume) → destination` (chemin audible) et
+  `bus → tap (AudioWorkletNode) → gain 0 → destination` (chemin d'analyse seulement, qui alimente
+  le wasm et le tempo tracker). Un worklet qui décroche ou des options `AudioWorkletNode` refusées
+  par Safari ne peuvent donc plus rendre le site muet ; le worklet est **optionnel** (si
+  `addModule` échoue : son OK, features/tempo à 0, `status.workletError` renseigné). Le worklet
+  poste ses blocs en *structured clone* (sans liste de transfert, que Safari digère mal) et tolère
+  un input vide. L'init est mémoïsée et **n'attend jamais indéfiniment le `resume()`** (WebKit peut
+  laisser la promesse en attente) — c'était le suspect n°1 de silence total. `?worklet=0` simule un
+  worklet cassé : vérifié, le bus sort 0.227 RMS, features à 0. Vérifié aussi worklet débranché en
+  cours de lecture (blocks figés, bus toujours à 0.15 RMS).
+- **diagnostic visible sur téléphone** : ligne `#diag` sous les contrôles — `audio running ·
+  48000 Hz · worklet 211 blocs` (ou `audio suspended · … · touchez l'écran`, ou `worklet KO (…)`).
+  `__ar.snapshot()` expose `audioState`, `audioSampleRate`, `workletBlocks`.
 - **GPU** : dpr plafonné à 2 (iPhone = 3) et largeur à 1600 px ; **qualité adaptative** (fps < 27
   → dpr ×0,875 ; remonte si fps > 52 ; `status.quality`) ; **reprise après perte de device**
   (`device.lost` → nouvel adapter/device, canvas reconfiguré, scène rechargée, `status.gpuRevives`).

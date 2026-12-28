@@ -65,6 +65,8 @@
   .banner { position: fixed; z-index: 5; left: 50%; top: 22px; transform: translateX(-50%); max-width: min(720px, 92vw); background: rgba(255, 45, 85, 0.14); border: 1px solid rgba(255, 45, 85, 0.45); color: #ffd9df; border-radius: 12px; padding: 10px 14px; font: 500 12.5px/1.45 var(--mono); backdrop-filter: blur(12px); display: none; white-space: pre-wrap; }
   .banner.show { display: block; }
   .hint { font: 500 11px/1.4 var(--mono); color: var(--muted); }
+  .small { font: 500 10.5px/1.45 var(--mono); color: var(--muted); }
+  #diag.bad { color: #ffb4c0; }
   @media (max-width: 1000px) {
     .footer { top: 134px; }
   }
@@ -158,6 +160,7 @@
     <div class="line"><label for="gain">gain</label><input id="gain" type="range" min="0" max="2" step="0.01" value="1"></div>
     <div class="line"><label for="warp">warp</label><input id="warp" type="range" min="0.2" max="2.5" step="0.01" value="1"></div>
     <div class="hint">Toutes les scènes partagent le même contrat d'uniform (112 o) : 10 f32 audio en tête (7 du wasm Blood, 3 du tempo tracker), puis gain, mode, warp et 3 couleurs. Changer de scène ne coupe pas l'audio.</div>
+    <div class="small" id="diag">audio : —</div>
   </section>
 </div>
 

@@ -397,58 +397,126 @@ function updateHud(fps, w, h) {
   $('#bpm').textContent = tracker.locked ? `${tracker.bpm.toFixed(0)} bpm` : '— bpm'
   $('#res').textContent = `${w}×${h}`
   $('#gpu').textContent = status.gpu || 'webgpu'
+  // Audio diagnostic (visible on phones too, where the footer is hidden).
+  const diag = $('#diag')
+  if (diag) {
+    const st = audio.ctx ? audio.ctx.state : 'off'
+    const sr = status.audioSampleRate ? Math.round(status.audioSampleRate) + ' Hz' : '— Hz'
+    const warn = audio.ctx && st !== 'running' ? ' · touchez l’écran' : ''
+    const wk = status.workletError ? 'worklet KO (' + status.workletError.slice(0, 28) + ')' : 'worklet ' + audio.workletBlocks + ' blocs'
+    diag.textContent = `audio ${st} · ${sr} · ${wk}${warn}`
+    diag.classList.toggle('bad', !!audio.ctx && st !== 'running')
+  }
 }
 
 // ---------------------------------------------------------------- audio capture
-const audio = { ctx: null, tap: null, master: null, source: null, cleanup: null, muted: false, bpm: null, libraryKicks: false }
+const audio = { ctx: null, bus: null, tap: null, master: null, source: null, cleanup: null, muted: false, bpm: null, libraryKicks: false, workletBlocks: 0 }
 
 function pushChunk(chunk) {
+  if (!chunk) return
+  audio.workletBlocks++
+  status.workletBlocks = audio.workletBlocks
   if (!handle || !dsp || chunk.length > CHUNK * 2) return
   const view = new Float32Array(dsp.memory.buffer, inPtr, chunk.length)
   view.set(chunk)
   dsp.ar_push(handle, inPtr, chunk.length)
 }
 
-async function ensureAudio() {
+// Audio graph (kept deliberately boring so a Safari AudioWorklet hiccup cannot kill the sound):
+//
+//     sources ──► bus ──► master (volume) ──────────────► destination      (audible path)
+//                    └──► tap (AudioWorkletNode) ──► sink0 ──► destination  (analysis path)
+//                          ├─ port.onmessage ──► wasm ar_push → 7 features
+//                          └─ realtime-bpm-analyzer input → tempo/phase/bar
+//
+// iOS Safari rules respected here: the AudioContext is created, resumed AND fed a 1-sample buffer
+// synchronously inside the tap gesture (before any await), navigator.audioSession is 'playback'
+// (ringer switch does not mute), and the resume promise is never awaited indefinitely.
+let audioInit = null
+function ensureAudio() {
   if (audio.ctx) {
-    if (audio.ctx.state !== 'running') await audio.ctx.resume().catch(() => {})
-    return
+    if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {})
+    return Promise.resolve()
   }
+  if (!audioInit) audioInit = initAudio().catch((err) => { audioInit = null; throw err })
+  return audioInit
+}
+
+async function initAudio() {
   setAudioSession('playback')
   const Ctx = window.AudioContext || window.webkitAudioContext
   const ctx = new Ctx({ latencyHint: 'interactive' })
-  // iOS Safari: start resuming synchronously inside the tap gesture, before any await.
+  // iOS: resume + a 1-sample silent buffer synchronously inside the gesture (classic unlock).
   const resuming = ctx.resume().catch(() => {})
+  try {
+    const b = ctx.createBuffer(1, 1, ctx.sampleRate)
+    const s = ctx.createBufferSource()
+    s.buffer = b
+    s.connect(ctx.destination)
+    s.start(0)
+  } catch (err) {
+    console.warn('unlock', err)
+  }
   status.audioState = ctx.state
+  status.audioSampleRate = ctx.sampleRate
   ctx.onstatechange = () => {
     status.audioState = ctx.state
     if (audio.ctx && audio.source && ctx.state !== 'running') banner('Son en pause (' + ctx.state + ') — touchez l’écran pour reprendre')
     else if (ctx.state === 'running' && !status.error) banner('')
   }
-  await ctx.audioWorklet.addModule('./tap-worklet.js')
-  const tap = new AudioWorkletNode(ctx, 'ar-tap', {
-    numberOfInputs: 1,
-    numberOfOutputs: 1,
-    outputChannelCount: [1],
-    channelCount: 1,
-    channelCountMode: 'explicit',
-  })
+  // The analysis tap is optional: if AudioWorklet misbehaves (Safari is picky), the sound path
+  // below still works — only the features / tempo stay at zero. `?worklet=0` simulates that.
+  let tap = null
+  const skipWorklet = new URLSearchParams(location.search).get('worklet') === '0'
+  if (!skipWorklet) {
+    try {
+      await ctx.audioWorklet.addModule('./tap-worklet.js')
+      try {
+        tap = new AudioWorkletNode(ctx, 'ar-tap', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+          channelCount: 1,
+          channelCountMode: 'explicit',
+        })
+      } catch (err) {
+        console.warn('AudioWorkletNode options refused, default node:', err)
+        tap = new AudioWorkletNode(ctx, 'ar-tap')
+      }
+    } catch (err) {
+      console.warn('AudioWorklet unavailable, analysis disabled:', err)
+      status.workletError = String(err?.message || err)
+      tap = null
+    }
+  }
+  const bus = ctx.createGain()
   const master = ctx.createGain()
   master.gain.value = 0
-  tap.connect(master).connect(ctx.destination)
-  tap.port.onmessage = (ev) => pushChunk(ev.data)
-  await resuming
-  if (ctx.state !== 'running') await ctx.resume().catch(() => {})
+  bus.connect(master).connect(ctx.destination) // audible path: never through the worklet
+  if (tap) {
+    const sink = ctx.createGain()
+    sink.gain.value = 0
+    bus.connect(tap).connect(sink).connect(ctx.destination) // keeps the worklet pulled, silently
+    tap.port.onmessage = (ev) => pushChunk(ev.data)
+  }
   audio.ctx = ctx
-  status.audioState = ctx.state
+  audio.bus = bus
   audio.tap = tap
   audio.master = master
+  status.workletBlocks = 0
+  status.audioState = ctx.state
+  // Never block the first tap on the resume promise (WebKit can leave it pending).
+  resuming.then(() => {
+    if (ctx.state !== 'running') ctx.resume().catch(() => {})
+    status.audioState = ctx.state
+  })
   handle = dsp.ar_new(ctx.sampleRate >>> 0)
   status.dsp = handle !== 0n
   applyOutputGain()
-  // Tempo: realtime-bpm-analyzer listens to the same mono tap (after the tap, before the master
-  // gain, so muting never blinds it). Its `kick` events are beat markers on the AudioContext clock.
+  // Tempo: realtime-bpm-analyzer listens to the same mono tap (analysis side only). Its `kick`
+  // events are beat markers on the AudioContext clock.
   try {
+    if (!tap) throw new Error('no tap (worklet unavailable)')
     const bpm = await createRealtimeBpmAnalyzer(ctx, { processorUrl: './vendor/realtime-bpm-processor.js' })
     tap.connect(bpm.input)
     bpm.on('reading', (r) => {
@@ -521,7 +589,7 @@ function stopSource() {
 function startDemo(ctx) {
   const out = ctx.createGain()
   out.gain.value = 0.9
-  out.connect(audio.tap)
+  out.connect(audio.bus)
 
   const noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate)
   const nd = noiseBuf.getChannelData(0)
@@ -653,7 +721,7 @@ async function selectSource(name) {
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       })
       const node = audio.ctx.createMediaStreamSource(stream)
-      node.connect(audio.tap)
+      node.connect(audio.bus)
       audio.cleanup = () => {
         node.disconnect()
         for (const t of stream.getTracks()) t.stop()
@@ -683,7 +751,7 @@ async function startFile(file) {
     const src = audio.ctx.createBufferSource()
     src.buffer = buffer
     src.loop = true
-    src.connect(audio.tap)
+    src.connect(audio.bus)
     src.start()
     audio.cleanup = () => {
       try {
@@ -722,7 +790,7 @@ async function playSong(preset) {
     const src = audio.ctx.createBufferSource()
     src.buffer = buffer
     src.loop = true
-    src.connect(audio.tap)
+    src.connect(audio.bus)
     src.start()
     audio.cleanup = () => {
       try {
@@ -786,11 +854,12 @@ status.selectSource = selectSource
 status.selectScene = selectScene
 status.playSong = (id) => playSong(songs.list.find((preset) => preset.id === id))
 status.reviveGpu = reviveGpu
+status.audio = audio
 status.songs = () => songs.list.map((preset) => preset.id)
 status.scenes = () => scenes.list.map((sc) => sc.id)
 status.setParam = setParam
 status.startFile = startFile
-status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, audioState: status.audioState, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
+status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, audioState: status.audioState, audioSampleRate: status.audioSampleRate, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
 // Manual frame pump: advances the loop synchronously (used by tests in headless browsers where
 // requestAnimationFrame and timers are throttled). Audio still arrives from the worklet in real time.
 status.pump = (frames = 30, dtMs = 16.7) => {
