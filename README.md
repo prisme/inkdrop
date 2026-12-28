@@ -70,7 +70,8 @@ by = bayer8(grid) · ig = ign(center + 0.37)        // ordered dither + interlea
 `level, bass, mid, treble, beat, flux, centroid, tempo, phase, bar` (10 f32), then `gain`, `mode`
 (u32: 0 drop · 1 storm · 2 fracture), `warp`, and 3 colours `hot` `#dc1f3a`, `cold` `#f4ede4`,
 `abyss` `#0a0a0a`. Same WebGPU host as v1: `?scene=inkdrop` is still a valid deep link. Track presets
-pick the mode: **Dustempo → drop**, **Thomas Muller remix → storm**, **ATUM remix → fracture**.
+pick the mode: **Thomas Muller remix → storm** (first in the list, starts at 0:00), **Dustempo → drop**,
+**ATUM remix → fracture**.
 
 ## Pipeline
 
@@ -158,6 +159,13 @@ overflow).
   pending — the #1 silence suspect). `?worklet=0` simulates a broken worklet: verified, the bus still
   outputs 0.227 RMS with features at 0; worklet disconnected mid-playback: blocks frozen, bus still
   0.15 RMS.
+- **seamless preset loops (v2.12)**: the 30 s presets used to fade 0.35 s in and out, so every loop
+  dropped to silence and came back ("chopped" every 30 s). `make_song_presets.py` now cuts **without
+  any fade** and crossfades the *continuation* of the track (the audio past 30 s) into the head over
+  `--xfade 0.25` s (`a[i] = raw[n+i]·(1−g) + raw[i]·g`), so the wrap is continuous. Verified on the
+  decoded buffers: duration 30.000 s, head RMS ≈ body RMS (0.50 vs 0.51 on muller), seam jump
+  0.003–0.010 vs typical sample step 0.06–0.20. Order of the buttons now follows the manifest:
+  Thomas Muller remix, Dustempo, ATUM remix.
 - **light on the phone (v2.5)**: presets cut to **30 s AAC 96 kbps** (~360 KB, ~5.8 MB PCM instead of
   8.6), **prefetched as raw bytes at boot**; decoded on demand while the render loop is **held**
   (`holdScene()` → `cancelTick()`, no GPU work while the decoder runs: it no longer competes with
