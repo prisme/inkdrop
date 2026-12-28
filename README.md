@@ -116,6 +116,14 @@ expose the state and `__ar.pump(n)` forces a frame even while paused. Verified: 
 suspended`, `audioFocusPaused true`, blocks 210→210, frames 132→132, banner empty; focus → running,
 blocks 259→320, frames 156→180, `song:muller` kept, `bpm 120`; hidden/visible same.
 
+**One source at a time (v2.8)**: every source request (track, Demo, Mic, File, Stop) bumps
+`sourceEpoch`; async flows capture it and abort after their awaits if a newer request superseded them
+(`if (epoch !== sourceEpoch) return`), the decode is de-duplicated per track (`songCache.pending`),
+and `stopSource()` runs again right before `src.start()`. Without that, two quick taps decoded twice
+and **both `AudioBufferSourceNode`s started** — the same music playing twice, overlapping, with the
+first one leaked (only the last cleanup was kept). Verified: 3 taps during a 400 ms simulated decode
+→ 1 start (`song:muller`, `startedSources: 1`); `__ar.startedSources` is in `snapshot()`.
+
 Tools: `blood run ar.gen.main` (WGSL + 3 CPU states), `node tools/vgpu_render.mjs [--write]` (Dawn
 GPU vs CPU reference), `node tools/vgpu_modes_sheet.mjs` (3-mode sheet), `node tools/vgpu_frame.mjs
 inkdrop 1 0.8 out.png` (one frame at a given phase), `npm run songs` (30 s AAC 96 kbps m4a presets, ~360 KB each),

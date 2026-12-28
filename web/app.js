@@ -487,6 +487,12 @@ function updateHud(fps, w, h) {
 // ---------------------------------------------------------------- audio capture
 const audio = { ctx: null, bus: null, tap: null, master: null, source: null, cleanup: null, muted: false, bpm: null, libraryKicks: false, workletBlocks: 0 }
 let audioFocusPaused = false // AudioContext suspended because the window lost focus (resumes on focus)
+// Every source request (tap on a track, Demo, Mic, File, Stop) bumps the epoch; async flows capture
+// it and abort after their awaits if a newer request superseded them. Without it, two quick taps
+// decoded twice and BOTH AudioBufferSourceNodes started (the same music playing twice, overlapping,
+// and the first one leaked because only the last cleanup was kept).
+let sourceEpoch = 0
+let startedSources = 0
 
 function pushChunk(chunk) {
   if (!chunk) return
@@ -810,16 +816,25 @@ function startDemo(ctx) {
 // ---------------------------------------------------------------- sources
 async function selectSource(name) {
   banner('')
+  const epoch = ++sourceEpoch
   try {
     await ensureAudio()
+    if (epoch !== sourceEpoch) return
     stopSource()
     if (name === 'stop') return
     if (name === 'demo') {
       audio.cleanup = startDemo(audio.ctx)
+      startedSources++
+      status.startedSources = startedSources
     } else if (name === 'mic') {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       })
+      if (epoch !== sourceEpoch) {
+        for (const t of stream.getTracks()) t.stop()
+        return
+      }
+      stopSource()
       const node = audio.ctx.createMediaStreamSource(stream)
       node.connect(audio.bus)
       audio.cleanup = () => {
@@ -841,8 +856,10 @@ async function selectSource(name) {
 }
 
 async function startFile(file) {
+  const epoch = ++sourceEpoch
   try {
     await ensureAudio()
+    if (epoch !== sourceEpoch) return
     stopSource()
     // Decode the whole file into an AudioBuffer and loop it through an AudioBufferSourceNode:
     // no media element, no gesture-dependent play() promise, and the analyser sees the exact PCM.
@@ -856,11 +873,16 @@ async function startFile(file) {
       releaseScene()
     }
     banner('')
+    if (epoch !== sourceEpoch) return
+    stopSource() // kill anything that may have started while we were decoding
+    if (!audio.ctx) return
     const src = audio.ctx.createBufferSource()
     src.buffer = buffer
     src.loop = true
     src.connect(audio.bus)
     src.start()
+    startedSources++
+    status.startedSources = startedSources
     audio.cleanup = () => {
       try {
         src.stop()
@@ -883,7 +905,7 @@ async function startFile(file) {
 // Presets are prefetched as raw bytes at boot (cheap network work) and decoded on demand; the
 // render loop is held during the decode so the GPU never competes with the audio decoder on a
 // phone. The last decoded buffer is kept (phone memory), so re-tapping a track is instant.
-const songCache = { bytes: new Map(), buffers: new Map() }
+const songCache = { bytes: new Map(), buffers: new Map(), pending: new Map() }
 function fetchSongBytes(preset) {
   let p = songCache.bytes.get(preset.id)
   if (!p) {
@@ -905,24 +927,38 @@ async function loadSongBuffer(preset) {
     status.decodeMs = 0
     return hit
   }
-  const bytes = await fetchSongBytes(preset)
-  const started = performance.now()
-  const buffer = await audio.ctx.decodeAudioData(bytes.slice(0)) // slice: decode detaches its input
-  songCache.bytes.delete(preset.id)
-  songCache.buffers.clear()
-  songCache.buffers.set(preset.id, buffer)
-  status.decodeMs = Math.round(performance.now() - started)
-  return buffer
+  let pend = songCache.pending.get(preset.id)
+  if (!pend) {
+    pend = (async () => {
+      const bytes = await fetchSongBytes(preset)
+      const started = performance.now()
+      const buffer = await audio.ctx.decodeAudioData(bytes.slice(0)) // slice: decode detaches its input
+      songCache.bytes.delete(preset.id)
+      songCache.buffers.clear()
+      songCache.buffers.set(preset.id, buffer)
+      status.decodeMs = Math.round(performance.now() - started)
+      return buffer
+    })()
+    songCache.pending.set(preset.id, pend)
+    pend.then(
+      () => songCache.pending.delete(preset.id),
+      () => songCache.pending.delete(preset.id),
+    )
+  }
+  return pend
 }
 
 // One tap = music + the scene/mode that fitted it in docs/tracks.md (works on a phone, no file
 // picker). The excerpt is decoded once and looped through the same tap as every other source.
 async function playSong(preset) {
   banner('')
+  const epoch = ++sourceEpoch
   try {
     await ensureAudio()
+    if (epoch !== sourceEpoch) return
     stopSource()
     if (preset.scene && (!scenes.current || scenes.current.id !== preset.scene)) await selectScene(preset.scene)
+    if (epoch !== sourceEpoch) return
     if (typeof preset.mode === 'number' && layout.has('mode')) {
       setParam('mode', preset.mode)
       for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-pressed', String(Number(b.dataset.mode) === preset.mode))
@@ -935,6 +971,8 @@ async function playSong(preset) {
     } finally {
       releaseScene()
     }
+    if (epoch !== sourceEpoch) return
+    stopSource() // kill anything that may have started while we were decoding
     if (!audio.ctx) return
     if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {})
     const src = audio.ctx.createBufferSource()
@@ -942,6 +980,8 @@ async function playSong(preset) {
     src.loop = true
     src.connect(audio.bus)
     src.start()
+    startedSources++
+    status.startedSources = startedSources
     audio.cleanup = () => {
       try {
         src.stop()
@@ -1028,7 +1068,7 @@ status.songs = () => songs.list.map((preset) => preset.id)
 status.scenes = () => scenes.list.map((sc) => sc.id)
 status.setParam = setParam
 status.startFile = startFile
-status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, scenePaused: !!status.scenePaused, sceneHeld: !!status.sceneHeld, decodeMs: status.decodeMs, audioState: status.audioState, audioFocusPaused: !!status.audioFocusPaused, audioSampleRate: status.audioSampleRate, audioLatencyHint: status.audioLatencyHint, baseLatency: status.baseLatency, outputLatency: status.outputLatency, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
+status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, startedSources: startedSources, quality: status.quality, scenePaused: !!status.scenePaused, sceneHeld: !!status.sceneHeld, decodeMs: status.decodeMs, audioState: status.audioState, audioFocusPaused: !!status.audioFocusPaused, audioSampleRate: status.audioSampleRate, audioLatencyHint: status.audioLatencyHint, baseLatency: status.baseLatency, outputLatency: status.outputLatency, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
 // Manual frame pump: advances the loop synchronously (used by tests in headless browsers where
 // requestAnimationFrame and timers are throttled). Audio still arrives from the worklet in real time.
 status.pump = (frames = 30, dtMs = 16.7) => {
