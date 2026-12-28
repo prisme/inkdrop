@@ -10,7 +10,7 @@
 //   3. binding 0 Frame (32 B) + binding 1 Params (112 B) -> fullscreen triangle
 //
 // `window.__ar` exposes live state for inspection and automation.
-import { createRealtimeBpmAnalyzer } from './vendor/realtime-bpm-analyzer.esm.js?v=2.6'
+import { createRealtimeBpmAnalyzer } from './vendor/realtime-bpm-analyzer.esm.js?v=2.7'
 import { TempoTracker } from './tempo.js'
 
 const WASM_FEATURES = ['level', 'bass', 'mid', 'treble', 'beat', 'flux', 'centroid']
@@ -22,7 +22,7 @@ let prevBeat = 0
 
 // Bump on every deploy that changes assets: cache-busts the CDN/phone copies of manifests and
 // songs (the edge can hold a URL for a day, and a stale manifest pointed at removed files).
-const BUILD = '2.6'
+const BUILD = '2.7'
 
 const status = {
   stage: 'boot',
