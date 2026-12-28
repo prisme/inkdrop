@@ -394,6 +394,10 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let pulse = pow(0.5 + 0.5 * cos(phase * TAU), 4.0);
   let energy = 0.30 * bass + 0.34 * mid + 0.20 * treb + 0.16 * level;
   let tt = t * drive;
+  // Sliders (uniform gain / warp): gain = ink gain (how much ink the music prints), warp = swirl of
+  // the plate around the drop. Both are 1.0 by default → identical to the reference states.
+  let gain = clamp(params.gain, 0.0, 2.0);
+  let warp = clamp(params.warp, 0.2,2.5);
 
   // Inks, laid as flat sRGB values like the Requiem finale (no tonemap, no smooth gradients).
   let bg = params.abyss;
@@ -406,6 +410,9 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   // The drop stays upright (a slow sway), the plate around it turns one cell a bar.
   let rel = rot2(p - vec2f(0.0, -0.03), 0.10 * sin(bar * TAU));
   let r = length(rel) + 0.0001;
+  // Plate coordinates: a swirl whose shear grows with the radius (warp 1 → rel untouched). The drop
+  // silhouette and its halo stay on `rel`, so warping never smears the drop itself.
+  let relw = rot2(rel, (warp - 1.0) * 1.6 * clamp(r, 0.0, 0.9));
 
   // The drop: bulb + tip, throbbing with the beat and the bass.
   let throb = 1.0 + 0.22 * pulse * lock + 0.10 * bass;
@@ -421,7 +428,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
 
   // ---- mode coverage (before the drop, so the drop is printed over it)
   // drop mode: one razor wavefront per beat (radius from phase) + ember motes
-  let angr = atan2(rel.y, rel.x);
+  let angr = atan2(relw.y, relw.x);
   let rs = 0.085 + 0.50 * phase;
   let rl = abs(max(sd, 0.0) - rs);
   let seg = 0.55 + 0.45 * sin(angr * 7.0 + phase * 9.0 + tt * 0.6 + bar * TAU + sin(angr * 3.0 + rs * 30.0));
@@ -435,10 +442,12 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   // blob loop + the cracks even in `drop`), which pegged the phone GPU and starved audio.
   var cov = dc;
   if (params.mode == 1u) {
-    cov = storm_cov(rel, tt, bass, mid, treb, pulse, lock, bar);
+    cov = storm_cov(relw, tt, bass, mid, treb, pulse, lock, bar);
   } else if (params.mode == 2u) {
-    cov = fracture_cov(rel, tt, phase, pulse, lock, treb, heat, bar);
+    cov = fracture_cov(relw, tt, phase, pulse, lock, treb, heat, bar);
   }
+  // ink gain: scales every coverage before it meets the dither threshold (denser or sparser dots)
+  cov = clamp(cov * gain, vec3f(0.0), vec3f(1.0));
   col = lay(col, wineD, ink(cov.x * 0.5, by));
   col = lay(col, wine, ink(cov.x, ig));
   col = lay(col, red, ink(cov.y, by));
@@ -448,9 +457,9 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let breath = 0.12 + 0.55 * pulse * lock + 0.35 * energy;
   let halo = exp(-max(sd, 0.0) / (0.018 + 0.030 * pulse * lock + 0.020 * energy)) * breath * smoothstep(0.0, 0.010, sd);
   let cor = exp(-max(sd - 0.004, 0.0) / (0.008 + 0.020 * heat + 0.020 * pulse * lock)) * smoothstep(0.002, 0.010, sd);
-  col = lay(col, wine, ink(halo * 0.9 + cor * 0.9, by));
-  col = lay(col, red, ink(halo * (0.30 + 0.55 * heat) + cor * (0.35 + 0.50 * heat), ig));
-  col = lay(col, bone, ink(halo * halo * (0.25 + 0.90 * pulse * lock) + cor * cor * (0.20 + 0.9 * treb), by));
+  col = lay(col, wine, ink((halo * 0.9 + cor * 0.9) * gain, by));
+  col = lay(col, red, ink((halo * (0.30 + 0.55 * heat) + cor * (0.35 + 0.50 * heat)) * gain, ig));
+  col = lay(col, bone, ink((halo * halo * (0.25 + 0.90 * pulse * lock) + cor * cor * (0.20 + 0.9 * treb)) * gain, by));
 
   // ---- the drop itself: hard ink in its heat colour, white-hot stipple inside the bulb
   col = lay(col, hcol, body);

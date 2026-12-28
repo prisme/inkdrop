@@ -72,9 +72,9 @@ by = bayer8(grid) · ig = ign(center + 0.37)        // ordered dither + interlea
 
 ## Uniform contract (112 B, unchanged)
 
-`level, bass, mid, treble, beat, flux, centroid, tempo, phase, bar` (10 f32), then `gain`, `mode`
-(u32: 0 drop · 1 storm · 2 fracture), `warp`, and 3 colours `hot` `#dc1f3a`, `cold` `#f4ede4`,
-`abyss` `#0a0a0a`. Same WebGPU host as v1: `?scene=inkdrop` is still a valid deep link. Track presets
+`level, bass, mid, treble, beat, flux, centroid, tempo, phase, bar` (10 f32), then `gain` (ink gain,
+0–2), `mode` (u32: 0 drop · 1 storm · 2 fracture), `warp` (plate swirl, 0.2–2.5), and 3 colours
+`hot` `#dc1f3a`, `cold` `#f4ede4`, `abyss` `#0a0a0a`. Same WebGPU host as v1: `?scene=inkdrop` is still a valid deep link. Track presets
 pick the mode and the moment: **Thomas Muller remix → storm** (first, from 0:00) · **Dustempo → storm**
 (340 s, peak bass) · **Horizon → drop** (86 s, clean drop + halo) · **Metaphase 2 → fracture** (128 s,
 the crack web — the 86 s web looked as good but its novelty was too weak to lock a tempo) · **Dessert leaves → fracture** (150 s, the widest cracks).
@@ -116,6 +116,17 @@ panel and is **open by default** (`<details open>`, red `−`/`+`), Features is 
 Stats is the last block, closed (`+`) until tapped. About: a plain-language sentence first, then the
 technical detail (Blood → wasm DSP, tempo tracker, WGSL shader, 3 modes, Blood palette, bayer8/ign
 dither) — `docs/shot-order-desktop.png`, `docs/shot-order-iphone.png`.
+
+**Gain & warp sliders (v2.18)**: since v2 the `gain` / `warp` uniform lanes were carried but never read
+by the inkdrop shader (the sliders did nothing). Now `gain` (0–2) is the **ink gain**: it multiplies
+every coverage (mode + halo/corona) before the dither threshold → sparser or denser dots; `warp`
+(0.2–2.5) swirls the plate around the drop, a radius shear
+`relw = rot2(rel, (warp − 1)·1.6·clamp(r, 0, 0.9))` passed to storm/fracture and the wavefront
+segments — the drop silhouette and its halo keep using the unwarped `rel`, so the drop never smears.
+Both at 1.0 reproduce the CPU reference exactly (vgpu parity 3/3, mean 0.005/255).
+`docs/shot-gain-warp.png`: drop gain 0.4/1/2 · storm warp 0.5/1/2 · fracture warp 0.5/1/2.
+Verified in-app: frozen scene, `pump(3)` — canvas mean R 76.2 at gain 1 → 18.2 at gain 0 (halo/ring
+gone, drop only).
 
 **Focus**: when the tab or the window loses focus (`window blur`, hidden `visibilitychange`), the
 scene **and the sound** stop — `pauseScene()` cancels the pending tick (no rAF, no GPU work) and
