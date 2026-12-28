@@ -5,6 +5,11 @@ by dot on black paper, in **Blood's red / white / black aesthetic** (blood-lang.
 finale, the `beat.wasm` drum machine). The seven v1 scenes are archived in `archive/shaders/`
 (+ git history) — they are no longer compiled or served.
 
+Built with **[Blood](https://blood-lang.org)** — [anomalyco/blood](https://github.com/anomalyco/blood) ·
+[@blood_lang](https://x.com/blood_lang) · Blood 0.0.24. The analyser DSP, the WGSL/JSON generators, the
+shader source itself and the contract tests are `.blood` sources compiled to wasm32 / WGSL
+(see “Built with Blood” below).
+
 ![Inkdrop, drop mode](docs/shot-desktop.png)
 
 | mode | what it is | shot |
@@ -221,6 +226,30 @@ overflow).
   (`docs/shot-iphone-play.png`, `shot-iphone.png`). **Not tested on a physical iPhone** (Xcode 27.1
   without a Simulator runtime here): to be confirmed on the device.
 
+## Built with Blood
+
+[Blood](https://blood-lang.org) is a systems language that compiles to native code and WebAssembly
+([github.com/anomalyco/blood](https://github.com/anomalyco/blood), [@blood_lang](https://x.com/blood_lang),
+[Kit Langton](https://x.com/kitlangton) / [Anomaly](https://x.com/anomalyco)). Version used here:
+**0.0.24** (`~/.blood/bin`). What is written in Blood in this repo:
+
+| `.blood` source | what it does |
+| --- | --- |
+| `src/dsp/analyzer.blood` | Hann FFT 2048, ring 4096, 3 bands, 7 features, onset cooldown |
+| `src/dsp/bridge.blood` | the `ar_new / ar_push / ar_frame` ABI the browser calls |
+| `src/dsp/analyzer_tests.blood` | DSP unit tests (`blood test`) |
+| `src/shaders/inkdrop.blood` | the source of the WGSL fragment shader (3 modes, dither, inks) |
+| `src/shaders/catalog.blood` | the 1-scene catalog served as JSON |
+| `src/tools/gen.blood` | generates `web/shaders/*.wgsl` + `.json` + the 3 CPU reference PNG states |
+| `src/tools/contract_tests.blood` | 4 contract tests (uniform layout, sRGB, WGSL markers, determinism) |
+| `src/tools/probe.blood` | wasm probe used by `wasm_smoke` |
+
+The host (WebGPU pipeline, audio graph, DOM) is plain JS (`web/app.js`) — Blood owns the DSP and the
+shader/generator side. Build: `./build.sh` → `blood check`, `blood test -k contract`,
+`blood run ar.gen.main`, wasm32 build of `src/dsp` → `web/dsp.wasm`, `vgpu` parity (GPU vs CPU ≤ 2/255).
+Demo reel for posts: `docs/x-demo.mp4` (15 s, drop → storm → fracture, sound on), post drafts in
+`docs/x-post.md`.
+
 ## Debugging the audio on a phone
 
 **https://…workers.dev/debug.html** (also linked from the About block). It adds one layer at a time
@@ -294,7 +323,7 @@ One commit per step (`type: summary`), green tree before each commit (`./build.s
 
 ## References
 
-- https://blood-lang.org — official site (aesthetic, Requiem finale, beat machine)
+- https://blood-lang.org — official site · https://github.com/anomalyco/blood — source · https://x.com/blood_lang — @blood_lang (aesthetic, Requiem finale, beat machine; the language itself)
 - `anomalyco/blood` → `site/builder/styles.css`, `site/requiem/req_gpu_shaders.blood`, `site/card.png`,
   `site/beat-still.png`, `pkg/shader/library.blood` (WGSL prelude: `bayer8`, `ign`, `grain`)
 - `@blood_lang`, `@kitlangton` on X (Blood demos)
