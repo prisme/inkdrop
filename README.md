@@ -228,7 +228,7 @@ tools/                        vgpu (incl. vgpu_frame.mjs), analyze_track.mjs, ma
 ## Versioning (git)
 
 One commit per step (`type: summary`), green tree before each commit (`./build.sh`). v1: 7 scenes
-(commits `d7c96ac` → `349d974` + the iOS audio fix); **v2: this piece.**
+(commits `6bd7d2e` → `a0872fc` + the iOS audio fix); **v2: this piece.**
 
 ## References
 
