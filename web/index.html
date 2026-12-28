@@ -30,7 +30,16 @@
   [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 500 13px/1.45 var(--mono); overflow: hidden; -webkit-font-smoothing: antialiased; }
   ::selection { background: var(--accent); color: #0b0909; }
-  canvas#stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  .stagewrap { position: fixed; inset: 0; }
+  canvas#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* Play button: a red plate in the middle of the canvas, black text, heartbeat halo. */
+  .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; display: inline-flex; align-items: center; gap: 12px;
+          padding: 15px 20px 14px; background: var(--accent); color: #0b0909; border: 1px solid var(--ink); font: 700 12px/1 var(--mono);
+          letter-spacing: .18em; text-transform: uppercase; cursor: pointer; box-shadow: 0 0 0 6px rgba(11, 9, 9, .55); animation: invite 1.6s ease-in-out infinite; }
+  .play:hover, .play:focus-visible { background: var(--ember); animation: none; outline: none; }
+  .play .tri { width: 0; height: 0; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent #0b0909; }
+  @keyframes invite { 0%, 100% { box-shadow: 0 0 0 6px rgba(11, 9, 9, .55), 0 0 0 7px rgba(224, 30, 50, 0); } 50% { box-shadow: 0 0 0 6px rgba(11, 9, 9, .55), 0 0 0 10px rgba(224, 30, 50, .40); } }
+  @media (prefers-reduced-motion: reduce) { .play { animation: none; } }
   body::after { content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none;
                 background: radial-gradient(120% 95% at 50% 42%, transparent 52%, rgba(4, 0, 1, 0.62) 100%); }
   .hud { position: fixed; z-index: 2; }
@@ -46,7 +55,6 @@
   .chip { font: 700 9.5px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; background: var(--accent); color: #0b0909; padding: 4px 6px 3px; font-style: normal; }
   .chip.ghost { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); padding: 3px 5px 2px; }
   .brand .sub { font: 500 10.5px/1.55 var(--mono); letter-spacing: .05em; color: var(--muted); }
-  #about { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: min(46vw, 520px); font: 500 10.5px/1.55 var(--mono); letter-spacing: .03em; color: var(--muted); }
   .sources { display: flex; gap: 14px; pointer-events: auto; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; }
   .sources .seg { flex-wrap: wrap; justify-content: flex-end; }
   html { -webkit-text-size-adjust: 100%; }
@@ -104,13 +112,13 @@
     html, body { height: auto; overflow: visible; }
     body { display: flex; flex-direction: column; min-height: 100dvh;
            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-    canvas#stage { position: relative; inset: auto; width: 100%; height: auto; aspect-ratio: 16 / 10; flex: none; order: 1; }
+    .stagewrap { position: relative; inset: auto; order: 1; flex: none; width: 100%; aspect-ratio: 16 / 10; }
+    .play { padding: 11px 14px 10px; font-size: 11px; letter-spacing: .14em; gap: 9px; min-height: 40px; }
     .hud { position: static; }
     .hud.top::before, .hud.bottom::before { display: none; }
     .top { order: 2; flex-direction: column; align-items: stretch; padding: 12px 12px 0; gap: 10px; pointer-events: auto; }
     .brand b { font-size: 28px; }
     .drop { width: 11px; height: 11px; }
-    #about { max-width: none; }
     .sources { flex-wrap: wrap; justify-content: flex-start; gap: 8px 14px; pointer-events: auto; align-items: flex-end; }
     .sources .seg { justify-content: flex-start; flex-wrap: wrap; }
     .bottom { order: 3; flex-direction: column; align-items: stretch; padding: 12px 12px 20px; gap: 10px; pointer-events: auto; }
@@ -126,7 +134,7 @@
   }
   /* phone landscape: keep the desktop overlays but give the canvas room */
   @media (max-height: 500px) and (orientation: landscape) {
-    .hint, #about { display: none; }
+    .hint { display: none; }
     .top { padding: 10px 14px; }
     .bottom { padding: 10px 14px; }
     .panel { padding: 10px 12px; }
@@ -140,12 +148,14 @@
 </style>
 </head>
 <body>
-<canvas id="stage" aria-label="Rendu audio-réactif WebGPU — Inkdrop (Blood)"></canvas>
+<div class="stagewrap">
+  <canvas id="stage" aria-label="Rendu audio-réactif WebGPU — Inkdrop (Blood)"></canvas>
+  <button id="play" class="play" type="button" aria-label="Lancer la démo"><span class="tri" aria-hidden="true"></span><span>Lancer la démo</span></button>
+</div>
 
 <div class="hud top">
   <div class="brand">
     <div class="mark"><i class="drop" aria-hidden="true"></i><b>Blood</b><em class="chip">Inkdrop</em><em class="chip ghost">v2</em></div>
-    <span id="about">Blood wasm + tempo → WebGPU / WGSL</span>
     <span class="sub">spectre wasm → wgsl · tempo tracker · <span id="sceneCount">1</span> scène</span>
   </div>
   <div class="sources">

@@ -71,7 +71,7 @@ by = bayer8(grid) · ig = ign(center + 0.37)        // trame ordonnée + interle
 `level, bass, mid, treble, beat, flux, centroid, tempo, phase, bar` (10 f32) puis `gain`, `mode`
 (u32 : 0 drop · 1 storm · 2 fracture), `warp`, et 3 couleurs `hot` `#dc1f3a`, `cold` `#f4ede4`,
 `abyss` `#0a0a0a`. Même hôte WebGPU qu'en v1 : `?scene=inkdrop` reste un deep link valide. Les
-presets de morceaux choisissent le mode : **Dustempo → drop**, **ALYOTIS remix → storm**,
+presets de morceaux choisissent le mode : **Dustempo → drop**, **Thomas Muller remix → storm**,
 **ATUM remix → fracture**.
 
 ## Pipeline
@@ -98,8 +98,11 @@ python3 -m http.server 8791 --directory web
 # ouvrir http://127.0.0.1:8791/ dans Chrome/Edge 113+ ou Safari 26+ (WebGPU)
 ```
 
-Cliquer « Démo » (1er clic = démarrage de l'AudioContext ; « Son » coupe la sortie), un morceau
-preset, ou glisser un fichier. Outils : `blood run ar.gen.main` (WGSL + rendus CPU 3 états),
+Cliquer la plaque rouge **« Lancer la démo »** au centre du canvas (= source Démo : kick 4-on-floor,
+hats, basse saw, pad ; 1er clic = AudioContext + geste) — la plaque revient au Stop — ou un onglet
+(Démo · Micro · Fichier · Son coupe la sortie), un morceau preset, ou glisser un fichier.
+
+![Bouton play au boot](docs/shot-play.png) Outils : `blood run ar.gen.main` (WGSL + rendus CPU 3 états),
 `node tools/vgpu_render.mjs [--write]` (GPU Dawn vs référence CPU), `node tools/vgpu_modes_sheet.mjs`
 (planche 3 modes), `node tools/vgpu_frame.mjs inkdrop 1 0.8 out.png` (une frame à une phase donnée),
 `npm run songs` (presets m4a 45 s AAC 112 kbps), `npm run deploy`.
@@ -130,9 +133,10 @@ panneaux coulent, la page défile (émulation 390×844 : `scrollWidth 390`, canv
 - **GPU** : dpr plafonné à 2, largeur 1600 px, qualité adaptative (fps < 27 → ×0.875, remonte à
   > 52), reprise sur `device.lost`.
 - **Testé** : émulation iPhone 390×844 DPR 3 tactile UA Safari iOS (navigateur local Metal) — boot,
-  tap ALYOTIS → `song:alyotis` / `inkdrop` / `storm`, `audio running`, 288 blocs, `bpm 120`, 47 fps,
-  zéro erreur (`docs/shot-iphone.png`). **Pas testé sur un iPhone physique** (Xcode 27.1 sans
-  runtime Simulator ici) : à confirmer sur l'appareil.
+  plaque play centrée dans le canvas (163×40 à (113,102)), tap → `demo`, `audio running`, 141 blocs,
+  46,8 fps ; tap Thomas Muller remix → `song:muller` / `storm`, `audio running`, 412 blocs, `bpm 120`
+  (`docs/shot-iphone-play.png`, `shot-iphone.png`). **Pas testé sur un iPhone physique** (Xcode 27.1
+  sans runtime Simulator ici) : à confirmer sur l'appareil.
 
 ## En ligne — Cloudflare Workers (static assets)
 
@@ -164,7 +168,7 @@ src/dsp/, src/tools/          DSP + tests (inchangés v1)
 archive/shaders/              les 7 scènes v1 (plus compilées) + archive/tracks-v1.md, preview-tracks/
 web/                          index.html (HUD Blood), app.js, tempo.js, tap-worklet.js, vendor/
 web/shaders/inkdrop.{json,wgsl}, web/shaders/index.json    (* générés par ar.gen.main)
-web/songs/{dustempo,alyotis,atum}.m4a + index.json (scene inkdrop, modes 0/1/2)
+web/songs/{dustempo,muller,atum}.m4a + index.json (scene inkdrop, modes 0/1/2)
 preview/contact-sheet.png     planche 3 états (silence | drop | rich)
 preview/modes-sheet.png       planche 3 modes (drop | storm | fracture)
 docs/shot-{desktop,storm,fracture,iphone}.png

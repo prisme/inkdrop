@@ -259,7 +259,6 @@ async function loadScene(id) {
   })
   $('#gain').value = cfg.values.gain ?? 1
   $('#warp').value = cfg.values.warp ?? 1
-  $('#about').textContent = meta.about || ''
   $('#sceneTitle').textContent = meta.name + ' · uniform ' + cfg.size + ' o'
   for (const b of document.querySelectorAll('#scenes button')) b.setAttribute('aria-pressed', String(b.dataset.scene === meta.id))
 }
@@ -552,6 +551,9 @@ function markPressed() {
   const src = audio.source || 'stop'
   for (const b of document.querySelectorAll('#sources button')) b.setAttribute('aria-pressed', String(b.dataset.source === src))
   for (const b of document.querySelectorAll('#songs button')) b.setAttribute('aria-pressed', String(src === 'song:' + b.dataset.song))
+  // The big play plate sits over the canvas until something is playing (back after Stop).
+  const play = $('#play')
+  if (play) play.hidden = audio.source != null
 }
 
 function stopSource() {
@@ -835,6 +837,8 @@ $('#muteBtn').addEventListener('click', () => {
   $('#muteBtn').setAttribute('aria-pressed', String(audio.muted))
   applyOutputGain()
 })
+// Play plate = the Demo source (kick, hats, bass, pad) in one tap, gesture included.
+$('#play').addEventListener('click', () => selectSource('demo'))
 $('#file').addEventListener('change', (e) => {
   const f = e.target.files?.[0]
   if (f) startFile(f)

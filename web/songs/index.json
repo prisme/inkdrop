@@ -10,14 +10,14 @@
     "file": "songs/dustempo.m4a"
   },
   {
-    "id": "alyotis",
-    "label": "ALYOTIS remix",
-    "title": "Dustempo — ALYOTIS remix (extrait)",
+    "id": "muller",
+    "label": "Thomas Muller remix",
+    "title": "Dustempo — Thomas Muller remix (extrait)",
     "bpm": 120,
     "scene": "inkdrop",
     "mode": 1,
     "secs": 45,
-    "file": "songs/alyotis.m4a"
+    "file": "songs/muller.m4a"
   },
   {
     "id": "atum",
