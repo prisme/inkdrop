@@ -283,24 +283,61 @@ let hudAt = 0
 let timerMode = false
 let lastTickAt = 0
 let quality = 1 // adaptive resolution (drops on slow GPUs / phones, climbs back towards 1)
+let paused = false // scene stopped: the tab or the window is not focused
+let tickHandle = 0
+let tickIsTimer = false
+status.scenePaused = false
+
+// One pending tick at a time (rAF normally, setTimeout when the headless watchdog has kicked in).
+function scheduleTick(timer) {
+  if (tickHandle) return
+  tickIsTimer = timer
+  tickHandle = timer
+    ? setTimeout(() => { tickHandle = 0; tick(performance.now(), true) }, 16)
+    : requestAnimationFrame((t) => { tickHandle = 0; tick(t, false) })
+}
+function cancelTick() {
+  if (!tickHandle) return
+  if (tickIsTimer) clearTimeout(tickHandle)
+  else cancelAnimationFrame(tickHandle)
+  tickHandle = 0
+}
+
+// Stop the scene while the tab/window is not focused: no renders, no GPU work (audio keeps
+// playing, the wasm keeps receiving the worklet blocks). Resumed by focus/visibilitychange.
+function pauseScene() {
+  if (paused) return
+  paused = true
+  status.scenePaused = true
+  cancelTick()
+}
+function resumeScene() {
+  if (!paused) return
+  paused = false
+  status.scenePaused = false
+  fpsAcc = 0
+  fpsN = 0
+  lastTickAt = performance.now()
+  last = (performance.now() - t0) / 1000
+  if (status.stage === 'ready') scheduleTick(timerMode)
+}
 
 // rAF pauses when the tab is hidden (or in a headless browser with no compositor): a watchdog
 // switches the loop to setTimeout so the analyser and the uniform keep flowing.
 setInterval(() => {
-  if (status.stage !== 'ready' || timerMode) return
+  if (status.stage !== 'ready' || timerMode || paused) return
   if (performance.now() - lastTickAt > 200) {
     timerMode = true
+    cancelTick()
     tick(performance.now(), true)
   }
 }, 100)
 
-function tick(now, viaTimer = false, reschedule = true) {
+function tick(now, viaTimer = false, reschedule = true, force = false) {
   if (timerMode && !viaTimer) return
+  if (paused && !force) return
   lastTickAt = performance.now()
-  if (reschedule) {
-    if (timerMode) setTimeout(() => tick(performance.now(), true), 16)
-    else requestAnimationFrame((t) => tick(t, false))
-  }
+  if (reschedule) scheduleTick(timerMode)
   try {
     const t = (now - t0) / 1000
     const dt = Math.min(Math.max(t - last, 0.001), 0.1)
@@ -815,6 +852,18 @@ async function playSong(preset) {
   }
 }
 
+// Scene on focus only: stop rendering when the tab or the window is not focused, resume when it
+// comes back (audio is untouched — the music keeps playing in the background).
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseScene()
+  else if (document.hasFocus()) resumeScene()
+})
+window.addEventListener('blur', () => pauseScene())
+window.addEventListener('focus', () => {
+  if (!document.hidden) resumeScene()
+})
+if (document.hidden) pauseScene()
+
 // iOS suspends / interrupts the AudioContext when the phone locks or the page is hidden: resume on
 // return and on the next touch (no-op on desktop).
 document.addEventListener('visibilitychange', () => {
@@ -864,13 +913,13 @@ status.songs = () => songs.list.map((preset) => preset.id)
 status.scenes = () => scenes.list.map((sc) => sc.id)
 status.setParam = setParam
 status.startFile = startFile
-status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, audioState: status.audioState, audioSampleRate: status.audioSampleRate, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
+status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, scenePaused: !!status.scenePaused, audioState: status.audioState, audioSampleRate: status.audioSampleRate, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
 // Manual frame pump: advances the loop synchronously (used by tests in headless browsers where
 // requestAnimationFrame and timers are throttled). Audio still arrives from the worklet in real time.
 status.pump = (frames = 30, dtMs = 16.7) => {
   let now = performance.now()
   for (let i = 0; i < frames; i++) {
-    tick(now, true, false)
+    tick(now, true, false, true)
     now += dtMs
   }
   return status.frames

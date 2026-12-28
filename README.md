@@ -108,6 +108,14 @@ Le panneau de droite se termine par un bloc `<details>` **About** (fermé par d�
 qui devient `−`) : un paragraphe de description de la pièce (DSP Blood → wasm, tempo tracker, shader
 WGSL, 3 modes, palette Blood, trame bayer8/ign) — `docs/shot-about.png`.
 
+**Focus** : quand l'onglet ou la fenêtre perd le focus (`window blur`, `visibilitychange` caché), la
+scène s'arrête — `pauseScene()` annule le tick en attente (plus de rAF, plus de travail GPU) ; l'audio
+continue de jouer et le wasm continue de recevoir les blocs du worklet ; au retour (`focus`, onglet
+visible) `resumeScene()` relance la boucle (dt recalé). Un onglet ouvert en arrière-plan démarre en
+pause ; `__ar.scenePaused` expose l'état et `__ar.pump(n)` force le rendu même en pause. Vérifié :
+blur → frames figées (55→55 sur 1,2 s), worklet 188→251 blocs, `audio running` ; focus → frames
+repartent ; onglet caché simulé → pause puis reprise.
+
 Outils : `blood run ar.gen.main` (WGSL + rendus CPU 3 états),
 `node tools/vgpu_render.mjs [--write]` (GPU Dawn vs référence CPU), `node tools/vgpu_modes_sheet.mjs`
 (planche 3 modes), `node tools/vgpu_frame.mjs inkdrop 1 0.8 out.png` (une frame à une phase donnée),
