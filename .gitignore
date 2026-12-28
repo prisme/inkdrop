@@ -22,3 +22,6 @@ preview/modes/*.png
 # preset authoring renders (v2.15): candidates and per-frame renders stay local; the summary is docs/presets-final.png
 preview/cand/
 preview/final/
+
+# video render frames (v2.16): keep only docs/x-demo.mp4
+preview/xvid/
