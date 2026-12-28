@@ -171,7 +171,10 @@ HTML/JS/shader JSON, 1 h for `dsp.wasm`, 24 h for `songs/*` and `vendor/*`. Depl
 (= `npx wrangler deploy`, wrangler 4.177 as a devDependency, local OAuth). Check: `curl -sI …/dsp.wasm`
 → `application/wasm`; `curl -s …/songs/index.json`. Known trap: a freshly published asset can stay
 404/stale for a few minutes (`error code: 1042`) → re-run `npx wrangler deploy` (it only re-uploads
-the changes).
+the changes). The edge can hold a URL for a day, and a stale `/songs/index.json` names removed files
+(a phone then taps a 404 — silence): every asset URL in `app.js` carries `?v=BUILD` (manifests, song
+files, `dsp.wasm`, scene json, worklets, the vendor ESM) — **bump `BUILD` on every deploy that changes
+assets**; `web/_headers` also forces `no-cache` on `/songs/index.json`.
 
 ## Blood 0.0.24 — what to know (v1 recap)
 

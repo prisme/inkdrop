@@ -10,7 +10,7 @@
 //   3. binding 0 Frame (32 B) + binding 1 Params (112 B) -> fullscreen triangle
 //
 // `window.__ar` exposes live state for inspection and automation.
-import { createRealtimeBpmAnalyzer } from './vendor/realtime-bpm-analyzer.esm.js'
+import { createRealtimeBpmAnalyzer } from './vendor/realtime-bpm-analyzer.esm.js?v=2.5'
 import { TempoTracker } from './tempo.js'
 
 const WASM_FEATURES = ['level', 'bass', 'mid', 'treble', 'beat', 'flux', 'centroid']
@@ -19,6 +19,10 @@ const FEATURES = [...WASM_FEATURES, ...TRACK_FEATURES]
 const CHUNK = 1024
 const tracker = new TempoTracker()
 let prevBeat = 0
+
+// Bump on every deploy that changes assets: cache-busts the CDN/phone copies of manifests and
+// songs (the edge can hold a URL for a day, and a stale manifest pointed at removed files).
+const BUILD = '2.5'
 
 const status = {
   stage: 'boot',
@@ -114,7 +118,7 @@ function setParam(key, value) {
 // ---------------------------------------------------------------- boot
 async function boot() {
   status.stage = 'loading library'
-  const manifest = await (await fetch('./shaders/index.json', { cache: 'no-store' })).json()
+  const manifest = await (await fetch('./shaders/index.json?v=' + BUILD, { cache: 'no-store' })).json()
   scenes.list = manifest
   for (const sc of manifest) {
     const b = document.createElement('button')
@@ -131,7 +135,7 @@ async function boot() {
 
   // Bundled song presets: excerpt + the scene/mode that fitted it (web/songs/index.json).
   try {
-    const songList = await (await fetch('./songs/index.json', { cache: 'no-store' })).json()
+    const songList = await (await fetch('./songs/index.json?v=' + BUILD, { cache: 'no-store' })).json()
     songs.list = songList
     for (const preset of songList) {
       const b = document.createElement('button')
@@ -148,7 +152,7 @@ async function boot() {
   }
 
   status.stage = 'loading wasm'
-  const wasm = await WebAssembly.instantiate(await (await fetch('./dsp.wasm', { cache: 'no-store' })).arrayBuffer(), {})
+  const wasm = await WebAssembly.instantiate(await (await fetch('./dsp.wasm?v=' + BUILD, { cache: 'no-store' })).arrayBuffer(), {})
   dsp = wasm.instance.exports
   dsp.__wasm_call_ctors?.()
   inPtr = dsp.blood_alloc(CHUNK * 2 * 4, 16) >>> 0
@@ -218,7 +222,7 @@ async function reviveGpu() {
 // the pipeline and the bind group, then re-sync the controls. Audio and the wasm keep running.
 async function loadScene(id) {
   const meta = scenes.list.find((sc) => sc.id === id) || scenes.list[0]
-  const next = await (await fetch('./' + meta.json, { cache: 'no-store' })).json()
+  const next = await (await fetch('./' + meta.json + '?v=' + BUILD, { cache: 'no-store' })).json()
   cfg = next
   layout = new Map()
   paramsBytes = new ArrayBuffer(cfg.size)
@@ -557,7 +561,7 @@ async function attachAnalysis(ctx) {
   if (new URLSearchParams(location.search).get('worklet') === '0') return
   let tap = null
   try {
-    await ctx.audioWorklet.addModule('./tap-worklet.js')
+    await ctx.audioWorklet.addModule('./tap-worklet.js?v=' + BUILD)
     try {
       tap = new AudioWorkletNode(ctx, 'ar-tap', {
         numberOfInputs: 1,
@@ -584,7 +588,7 @@ async function attachAnalysis(ctx) {
   // Tempo: realtime-bpm-analyzer listens to the same mono tap (analysis side only). Its `kick`
   // events are beat markers on the AudioContext clock.
   try {
-    const bpm = await createRealtimeBpmAnalyzer(ctx, { processorUrl: './vendor/realtime-bpm-processor.js' })
+    const bpm = await createRealtimeBpmAnalyzer(ctx, { processorUrl: './vendor/realtime-bpm-processor.js?v=' + BUILD })
     if (!audio.ctx) return
     tap.connect(bpm.input)
     bpm.on('reading', (r) => {
@@ -858,7 +862,7 @@ const songCache = { bytes: new Map(), buffers: new Map() }
 function fetchSongBytes(preset) {
   let p = songCache.bytes.get(preset.id)
   if (!p) {
-    p = fetch('./' + preset.file).then((res) => {
+    p = fetch('./' + preset.file + '?v=' + BUILD).then((res) => {
       if (!res.ok) throw new Error(res.status + ' ' + preset.file)
       return res.arrayBuffer()
     })
