@@ -98,6 +98,15 @@
             border-radius: 0; padding: 10px 14px; font: 500 12px/1.45 var(--mono); backdrop-filter: blur(12px); display: none; white-space: pre-wrap; }
   .banner.show { display: block; }
   .hint { font: 500 10.5px/1.5 var(--mono); color: var(--muted); }
+  /* Collapsible About: a Blood summary (+ turns to −) and a mono paragraph. */
+  details.about { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 3px; }
+  details.about summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 3px 0; font: 500 10px/1 var(--mono);
+                         letter-spacing: .18em; text-transform: uppercase; color: var(--muted); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  details.about summary::-webkit-details-marker { display: none; }
+  details.about summary::before { content: "+"; width: 10px; color: var(--accent); font-weight: 700; font-size: 12px; letter-spacing: 0; }
+  details.about[open] summary::before { content: "−"; }
+  details.about summary:hover { color: var(--ink); }
+  details.about p { margin: 9px 0 0; font: 500 10.5px/1.55 var(--mono); letter-spacing: .02em; color: var(--muted); }
   .small { font: 500 10px/1.45 var(--mono); letter-spacing: .03em; color: var(--muted); }
   #diag.bad { color: var(--ember); }
   @media (max-width: 1000px) {
@@ -130,6 +139,7 @@
     input[type="range"]::-webkit-slider-thumb { width: 20px; height: 22px; margin-top: -9px; }
     .seg button { padding: 9px 12px; min-height: 40px; font-size: 11.5px; }
     .footer, .hint { display: none; }
+    details.about summary { min-height: 34px; padding: 6px 0; }
     .banner { top: calc(8px + env(safe-area-inset-top)); font-size: 12px; }
   }
   /* phone landscape: keep the desktop overlays but give the canvas room */
@@ -200,6 +210,10 @@
     <div class="line"><label for="warp">warp</label><input id="warp" type="range" min="0.2" max="2.5" step="0.01" value="1"></div>
     <div class="hint">Goutte d'encre tramée (SDF + bayer8/ign) sur papier #0a0a0a, palette Blood #dc1f3a · #f4ede4 : un front d'onde par beat qui se casse en stipple, halo tramé jamais posé sur la silhouette. Modes : drop · storm · fracture.</div>
     <div class="small" id="diag">audio : —</div>
+    <details class="about">
+      <summary>About</summary>
+      <p>INKDROP — la démo audio-réactive de BLOOD : une goutte d'encre pourpre tramée en points sur papier noir. Le DSP spectral (analyseur Blood → wasm32, 7 features) et un tempo tracker (bpm, phase, mesure) pilotent un shader WGSL rendu en WebGPU : 16 paramètres, 3 modes — drop (la goutte et son front d'onde par beat, qui se casse en stipple), storm (globules tramés), fracture (fissures log-polaires). Esthétique et palette relevées sur blood-lang.org : #0a0a0a · #dc1f3a · #f4ede4, trame ordonnée bayer8/ign, encres wine → red → bone, grain papier.</p>
+    </details>
   </section>
 </div>
 

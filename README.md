@@ -102,7 +102,13 @@ Cliquer la plaque rouge **« Lancer la démo »** au centre du canvas (= source 
 hats, basse saw, pad ; 1er clic = AudioContext + geste) — la plaque revient au Stop — ou un onglet
 (Démo · Micro · Fichier · Son coupe la sortie), un morceau preset, ou glisser un fichier.
 
-![Bouton play au boot](docs/shot-play.png) Outils : `blood run ar.gen.main` (WGSL + rendus CPU 3 états),
+![Bouton play au boot](docs/shot-play.png)
+
+Le panneau de droite se termine par un bloc `<details>` **About** (fermé par défaut, marqueur `+` rouge
+qui devient `−`) : un paragraphe de description de la pièce (DSP Blood → wasm, tempo tracker, shader
+WGSL, 3 modes, palette Blood, trame bayer8/ign) — `docs/shot-about.png`.
+
+Outils : `blood run ar.gen.main` (WGSL + rendus CPU 3 états),
 `node tools/vgpu_render.mjs [--write]` (GPU Dawn vs référence CPU), `node tools/vgpu_modes_sheet.mjs`
 (planche 3 modes), `node tools/vgpu_frame.mjs inkdrop 1 0.8 out.png` (une frame à une phase donnée),
 `npm run songs` (presets m4a 45 s AAC 112 kbps), `npm run deploy`.
