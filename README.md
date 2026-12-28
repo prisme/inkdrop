@@ -107,13 +107,15 @@ python3 -m http.server 8791 --directory web
 
 Click the red **“Play the demo”** plate in the middle of the canvas (= Demo source: 4-on-floor kick,
 hats, saw bass, pad; first click = AudioContext + gesture) — the plate comes back on Stop — or a tab
-(Demo · Mic · File · Sound mutes the output), a track preset, or drop a file.
+(Demo · Mic · File · Sound mutes the output — **Mic is removed on iOS**, see v2.17), a track preset, or drop a file.
 
 ![Play plate at boot](docs/shot-play.png)
 
-The right-hand panel ends with a collapsible `<details>` **About** block (closed by default, red `+`
-marker turning into `−`): a plain-language sentence first, then the technical detail (Blood → wasm
-DSP, tempo tracker, WGSL shader, 3 modes, Blood palette, bayer8/ign dither) — `docs/shot-about.png`.
+The bottom bar is ordered **About · controls · Features · Stats** (v2.17): About is its own first
+panel and is **open by default** (`<details open>`, red `−`/`+`), Features is open by default too, and
+Stats is the last block, closed (`+`) until tapped. About: a plain-language sentence first, then the
+technical detail (Blood → wasm DSP, tempo tracker, WGSL shader, 3 modes, Blood palette, bayer8/ign
+dither) — `docs/shot-order-desktop.png`, `docs/shot-order-iphone.png`.
 
 **Focus**: when the tab or the window loses focus (`window blur`, hidden `visibilitychange`), the
 scene **and the sound** stop — `pauseScene()` cancels the pending tick (no rAF, no GPU work) and
@@ -125,7 +127,7 @@ expose the state and `__ar.pump(n)` forces a frame even while paused. Verified: 
 suspended`, `audioFocusPaused true`, blocks 210→210, frames 132→132, banner empty; focus → running,
 blocks 259→320, frames 156→180, `song:muller` kept, `bpm 120`; hidden/visible same.
 
-**Stats card** (`section.stats#meta`, a `<details class="fold">` closed by default — the Features panel too: red `+` turns into `−`): `fps` (window average, frame time, window minimum), `render`
+**Stats card** (`section.stats#meta`, a `<details class="fold">` closed by default and the **last** block of the bottom bar; Features is the same fold but open by default: red `+` turns into `−`): `fps` (window average, frame time, window minimum), `render`
 (resolution, adaptive quality, dpr, GPU), `bpm` (locked bpm + exact / conf / phase / bar), `audio`
 (context state, sample rate, base latency, “tap to resume” warning) and `tap` (worklet blocks, decode
 ms, or the worklet error). Top-right on desktop; in the flow under the wordmark on phones (visible on
@@ -158,6 +160,12 @@ overflow).
   `AudioContext.resume()` **synchronously in the gesture** before any `await` + a 1-sample silent
   buffer played in the gesture (classic unlock), auto-resume on `visibilitychange` / `pointerdown`,
   banner “Sound paused — tap to resume”.
+- **Mic tab hidden on iOS (v2.17)**: `getUserMedia` never worked there (Safari refuses it in
+  standalone and the prompt cannot be retried from the page) → the Mic button is removed at boot on
+  iOS (`/iP(hone|ad|od)/` UA or MacIntel with touch) and wherever `navigator.mediaDevices.getUserMedia`
+  is missing. Verified with the iPhone UA: tabs = Demo · File · Stop · Sound; desktop keeps Mic (4
+  tabs). Also v2.17: bottom bar order About → controls → Features → Stats, About and Features open
+  by default, Stats closed and last.
 - **no AudioWorklet at all (v2.14)** — the decisive fix: on the phone `?worklet=0` (no tap worklet,
   no realtime-bpm-analyzer worklet) was the only clean configuration, so every worklet left the
   graph. The analysis tap is now a **`ScriptProcessorNode`** (main thread, 2048-frame blocks): a

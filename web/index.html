@@ -46,7 +46,7 @@
   /* scrims so the brand and the panels stay readable over bright halftone */
   .hud.top::before, .hud.bottom::before { content: ""; position: absolute; left: 0; right: 0; pointer-events: none; z-index: -1; }
   .hud.top::before { top: 0; height: 150px; background: linear-gradient(180deg, rgba(11, 9, 9, 0.80), rgba(11, 9, 9, 0)); }
-  .hud.bottom::before { bottom: 0; height: 230px; background: linear-gradient(0deg, rgba(11, 9, 9, 0.74), rgba(11, 9, 9, 0)); }
+  .hud.bottom::before { bottom: 0; height: 380px; background: linear-gradient(0deg, rgba(11, 9, 9, 0.78), rgba(11, 9, 9, 0)); }
   .top { top: 0; left: 0; right: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 22px; pointer-events: none; }
   .brand { display: flex; flex-direction: column; gap: 5px; min-width: 0; text-shadow: 0 1px 10px rgba(0, 0, 0, .7); }
   .brand .mark { display: flex; align-items: center; gap: 10px; }
@@ -92,9 +92,11 @@
   input[type="range"]::-moz-range-track { height: 2px; background: var(--line); }
   input[type="range"]::-moz-range-thumb { width: 9px; height: 13px; border-radius: 0; background: var(--accent); border: 1px solid var(--ink); cursor: pointer; }
   .controls .seg button { padding: 6px 10px; }
-  /* Stats card (fps + audio): top-right on desktop, in the flow on phones. */
-  .stats { position: fixed; right: 22px; top: 88px; z-index: 2; width: max-content; max-width: min(420px, 70vw);
-           background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px 11px; pointer-events: none;
+  /* Bottom bar order: About · controls · Features · Stats (Stats last, closed by default). */
+  .about-panel { width: min(340px, 84vw); }
+  .about-panel details.about { border-top: 0; padding-top: 0; margin-top: 0; }
+  .stats { position: relative; flex: 0 1 auto; width: max-content; max-width: min(360px, 60vw);
+           background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px 11px; pointer-events: auto;
            font: 500 10.5px/1.45 var(--mono); letter-spacing: .04em; color: var(--muted);
            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   .stats .row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; white-space: normal; }
@@ -127,9 +129,6 @@
   details.about a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--accent); }
   .small { font: 500 10px/1.45 var(--mono); letter-spacing: .03em; color: var(--muted); }
   #diag.bad { color: var(--ember); }
-  @media (max-width: 1000px) {
-    .stats { top: 132px; }
-  }
   /* iPhone / narrow screens: the canvas sits on top, the HUD panels flow underneath and the page
      scrolls (overlays on a 390 px wide viewport are unusable). dvh + safe-area for the notch. */
   @media (max-width: 760px) {
@@ -154,7 +153,8 @@
     input[type="range"]::-webkit-slider-thumb { width: 20px; height: 22px; margin-top: -9px; }
     .seg button { padding: 9px 12px; min-height: 40px; font-size: 11.5px; }
     .hint { display: none; }
-    .stats { position: static; inset: auto; width: auto; max-width: none; margin: 10px 12px 0; order: 2; pointer-events: auto; }
+    .about-panel { width: 100%; }
+    .stats { position: static; width: 100%; max-width: none; }
     .stats .row { flex-wrap: wrap; white-space: normal; }
     details.fold > summary { min-height: 34px; padding: 6px 0; }
     details.about summary { min-height: 34px; padding: 6px 0; }
@@ -200,24 +200,12 @@
   </div>
 </div>
 
-<section class="stats" id="meta" aria-label="Stats">
-  <details class="fold">
-    <summary>Stats</summary>
-    <div class="rows">
-      <div class="row"><span class="k">fps</span><b id="fps">—</b><span class="v" id="fpsDetail">— ms · min —</span></div>
-      <div class="row"><span class="k">render</span><span class="v" id="res">—</span><span class="v" id="renderDetail">q — · dpr —</span><span class="v" id="gpu">webgpu…</span></div>
-      <div class="row"><span class="k">bpm</span><b id="bpm">— bpm</b><span class="v" id="bpmDetail">no lock</span></div>
-      <div class="row"><span class="k">audio</span><span class="v" id="diag">audio: —</span></div>
-      <div class="row"><span class="k">tap</span><span class="v" id="diagTap">worklet — · decode —</span></div>
-    </div>
-  </details>
-</section>
-
 <div class="hud bottom">
-  <section class="panel" aria-label="Audio features">
-    <details class="fold">
-      <summary>Features · blood wasm + tempo</summary>
-      <div class="meters" id="meters"></div>
+  <section class="panel about-panel" aria-label="About">
+    <details class="about" open>
+      <summary>About</summary>
+      <p class="lead">A drop of blood-red ink hangs in the dark, swells with the low end of the music and throws a ring on every beat, printed dot by dot like a screen print.</p>
+      <p>Under the hood: a spectral analyser written in <a href="https://blood-lang.org" target="_blank" rel="noopener">Blood</a> and compiled to WebAssembly (7 features — level, bass, mid, treble, beat, flux, centroid) plus a tempo tracker (bpm, beat phase, bar) feed a hand-written WGSL shader on WebGPU — 16 parameters, 3 modes (drop: the drop and its wavefront; storm: a field of halftone globes; fracture: log-polar cracks). Look and palette after <a href="https://blood-lang.org" target="_blank" rel="noopener">blood-lang.org</a>: #0a0a0a · #dc1f3a · #f4ede4, ordered dither (bayer8 / ign), inks stacked wine → red → bone, paper grain. <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">anomalyco/blood</a> · <a href="./debug.html">audio debug page</a></p>
     </details>
   </section>
   <section class="panel controls" aria-label="Shader controls">
@@ -237,10 +225,23 @@
     <div class="line"><label for="gain">gain</label><input id="gain" type="range" min="0" max="2" step="0.01" value="1"></div>
     <div class="line"><label for="warp">warp</label><input id="warp" type="range" min="0.2" max="2.5" step="0.01" value="1"></div>
     <div class="hint">Halftone ink drop (SDF + bayer8/ign) on #0a0a0a paper, Blood palette #dc1f3a · #f4ede4: one wavefront per beat that breaks into stipple, halo never over the silhouette. Modes: drop · storm · fracture.</div>
-    <details class="about">
-      <summary>About</summary>
-      <p class="lead">A drop of blood-red ink hangs in the dark, swells with the low end of the music and throws a ring on every beat, printed dot by dot like a screen print.</p>
-      <p>Under the hood: a spectral analyser written in <a href="https://blood-lang.org" target="_blank" rel="noopener">Blood</a> and compiled to WebAssembly (7 features — level, bass, mid, treble, beat, flux, centroid) plus a tempo tracker (bpm, beat phase, bar) feed a hand-written WGSL shader on WebGPU — 16 parameters, 3 modes (drop: the drop and its wavefront; storm: a field of halftone globes; fracture: log-polar cracks). Look and palette after <a href="https://blood-lang.org" target="_blank" rel="noopener">blood-lang.org</a>: #0a0a0a · #dc1f3a · #f4ede4, ordered dither (bayer8 / ign), inks stacked wine → red → bone, paper grain. <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">anomalyco/blood</a> · <a href="./debug.html">audio debug page</a></p>
+  </section>
+  <section class="panel" aria-label="Audio features">
+    <details class="fold" open>
+      <summary>Features · blood wasm + tempo</summary>
+      <div class="meters" id="meters"></div>
+    </details>
+  </section>
+  <section class="stats" id="meta" aria-label="Stats">
+    <details class="fold">
+      <summary>Stats</summary>
+      <div class="rows">
+        <div class="row"><span class="k">fps</span><b id="fps">—</b><span class="v" id="fpsDetail">— ms · min —</span></div>
+        <div class="row"><span class="k">render</span><span class="v" id="res">—</span><span class="v" id="renderDetail">q — · dpr —</span><span class="v" id="gpu">webgpu…</span></div>
+        <div class="row"><span class="k">bpm</span><b id="bpm">— bpm</b><span class="v" id="bpmDetail">no lock</span></div>
+        <div class="row"><span class="k">audio</span><span class="v" id="diag">audio: —</span></div>
+        <div class="row"><span class="k">tap</span><span class="v" id="diagTap">worklet — · decode —</span></div>
+      </div>
     </details>
   </section>
 </div>

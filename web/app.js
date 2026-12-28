@@ -1043,6 +1043,14 @@ window.addEventListener(
 )
 
 // ---------------------------------------------------------------- UI wiring
+// The mic never worked on iOS (getUserMedia is refused in Safari standalone and the prompt cannot
+// be retried from here) → hide the tab on iOS, and wherever getUserMedia is missing altogether.
+// Desktop Chrome/Edge/Firefox keep it.
+const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+if (IS_IOS || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+  const micBtn = document.querySelector('#sources button[data-source="mic"]')
+  if (micBtn) micBtn.remove()
+}
 for (const b of document.querySelectorAll('#sources button')) {
   b.addEventListener('click', () => selectSource(b.dataset.source))
 }
