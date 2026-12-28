@@ -6,7 +6,7 @@
     "bpm": 120,
     "scene": "inkdrop",
     "mode": 0,
-    "secs": 45,
+    "secs": 30,
     "file": "songs/dustempo.m4a"
   },
   {
@@ -16,7 +16,7 @@
     "bpm": 120,
     "scene": "inkdrop",
     "mode": 1,
-    "secs": 45,
+    "secs": 30,
     "file": "songs/muller.m4a"
   },
   {
@@ -26,7 +26,7 @@
     "bpm": 120,
     "scene": "inkdrop",
     "mode": 2,
-    "secs": 45,
+    "secs": 30,
     "file": "songs/atum.m4a"
   }
 ]

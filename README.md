@@ -116,7 +116,7 @@ then resume.
 
 Tools: `blood run ar.gen.main` (WGSL + 3 CPU states), `node tools/vgpu_render.mjs [--write]` (Dawn
 GPU vs CPU reference), `node tools/vgpu_modes_sheet.mjs` (3-mode sheet), `node tools/vgpu_frame.mjs
-inkdrop 1 0.8 out.png` (one frame at a given phase), `npm run songs` (45 s AAC 112 kbps m4a presets),
+inkdrop 1 0.8 out.png` (one frame at a given phase), `npm run songs` (30 s AAC 96 kbps m4a presets, ~360 KB each),
 `npm run deploy`.
 
 ## iPhone / iOS (Safari 26+, WebGPU)
@@ -141,6 +141,17 @@ overflow).
   pending — the #1 silence suspect). `?worklet=0` simulates a broken worklet: verified, the bus still
   outputs 0.227 RMS with features at 0; worklet disconnected mid-playback: blocks frozen, bus still
   0.15 RMS.
+- **light on the phone (v2.5)**: presets cut to **30 s AAC 96 kbps** (~360 KB, ~5.8 MB PCM instead of
+  8.6), **prefetched as raw bytes at boot**; decoded on demand while the render loop is **held**
+  (`holdScene()` → `cancelTick()`, no GPU work while the decoder runs: it no longer competes with
+  WebGPU); `ensureAudio()` resolves as soon as the **audible bus** exists — the tap worklet and the
+  tempo analyzer attach in the background (`attachAnalysis()`), so a slow or broken worklet never
+  delays playback; the last decoded buffer is cached (LRU 1, phone memory); banner `Loading …` /
+  `Decoding …` while working; `ctx.resume()` is re-asserted right before `src.start()`;
+  `__ar.decodeMs` reports the decode time (35–75 ms for a 30 s preset on this Mac). Verified:
+  prefetch = 3 m4a at boot (356–365 KB); `holdScene()` → frames 50→50→50, `releaseScene()` → 72→92;
+  Thomas Muller tap → `storm`, running, `decodeMs 36–74`, 348 blocks, `bpm 120`; `?worklet=0` → song
+  playing with `busRms 0.098`, blocks 0.
 - **phone diagnostic**: `#diag` — `audio running · 48000 Hz · worklet N blocks` (or
   `audio suspended · … · tap to resume`, `worklet failed (…)`).
 - **GPU**: dpr capped at 2, 1600 px width, adaptive quality (fps < 27 → ×0.875, climbs back above

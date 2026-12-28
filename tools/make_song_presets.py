@@ -3,8 +3,9 @@
 
     python3 tools/make_song_presets.py [--tracks DIR] [--secs 45]
 
-Each preset is a seamless-ish excerpt (short fades) of the user's own Dustempo material, encoded
-to AAC with macOS afconvert (ffmpeg Homebrew is broken on this machine). The manifest pairs
+Each preset is a seamless-ish excerpt (30 s, short fades) of the user's own Dustempo material,
+encoded to AAC 96 kbps mono with macOS afconvert (ffmpeg Homebrew is broken on this machine) —
+kept small on purpose: a phone decodes ~4 MB of PCM per preset while WebGPU is rendering. The manifest pairs
 every song with the scene/mode that suited it in docs/tracks.md, so tapping a preset on a phone
 loads both the music and the visual.
 """
@@ -58,7 +59,7 @@ def cut(src, dst, start, secs, fade=0.35):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tracks", default=DEFAULT_TRACKS)
-    ap.add_argument("--secs", type=float, default=45.0)
+    ap.add_argument("--secs", type=float, default=30.0)
     args = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
     manifest = []
@@ -70,7 +71,7 @@ def main():
             tmp = os.path.join(td, pid + ".wav")
             sr, ch, dur, rms = cut(src, tmp, start, args.secs)
             dst = os.path.join(OUT, pid + ".m4a")
-            cmd = ["afconvert", "-f", "m4af", "-d", "aac", "-b", "112000", "-c", str(ch), tmp, dst]
+            cmd = ["afconvert", "-f", "m4af", "-d", "aac", "-b", "96000", "-c", str(ch), tmp, dst]
             subprocess.run(cmd, check=True)
         kb = os.path.getsize(dst) // 1024
         print(f"{pid:9s} {start:6.1f}s +{dur:4.1f}s  {sr} Hz x{ch}  rms {20 * __import__('math').log10(max(rms, 1e-9)):5.1f} dBFS  -> {kb} Ko")
