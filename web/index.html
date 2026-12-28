@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="BLOOD">
 <meta name="format-detection" content="telephone=no">
 <link rel="apple-touch-icon" href="./icon-180.png">
-<title>INKDROP — BLOOD · démo audio-réactive</title>
+<title>INKDROP — BLOOD · audio-reactive demo</title>
 <style>
   :root {
     --bg: #0b0909;
@@ -98,7 +98,7 @@
             border-radius: 0; padding: 10px 14px; font: 500 12px/1.45 var(--mono); backdrop-filter: blur(12px); display: none; white-space: pre-wrap; }
   .banner.show { display: block; }
   .hint { font: 500 10.5px/1.5 var(--mono); color: var(--muted); }
-  /* Collapsible About: a Blood summary (+ turns to −) and a mono paragraph. */
+  /* Collapsible About: a Blood summary (+ turns to −), a plain lead sentence, then the tech. */
   details.about { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 3px; }
   details.about summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 3px 0; font: 500 10px/1 var(--mono);
                          letter-spacing: .18em; text-transform: uppercase; color: var(--muted); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -107,6 +107,7 @@
   details.about[open] summary::before { content: "−"; }
   details.about summary:hover { color: var(--ink); }
   details.about p { margin: 9px 0 0; font: 500 10.5px/1.55 var(--mono); letter-spacing: .02em; color: var(--muted); }
+  details.about p.lead { color: var(--ink); opacity: .9; }
   .small { font: 500 10px/1.45 var(--mono); letter-spacing: .03em; color: var(--muted); }
   #diag.bad { color: var(--ember); }
   @media (max-width: 1000px) {
@@ -159,25 +160,25 @@
 </head>
 <body>
 <div class="stagewrap">
-  <canvas id="stage" aria-label="Rendu audio-réactif WebGPU — Inkdrop (Blood)"></canvas>
-  <button id="play" class="play" type="button" aria-label="Lancer la démo"><span class="tri" aria-hidden="true"></span><span>Lancer la démo</span></button>
+  <canvas id="stage" aria-label="Audio-reactive WebGPU render — Inkdrop (Blood)"></canvas>
+  <button id="play" class="play" type="button" aria-label="Play the demo"><span class="tri" aria-hidden="true"></span><span>Play the demo</span></button>
 </div>
 
 <div class="hud top">
   <div class="brand">
     <div class="mark"><i class="drop" aria-hidden="true"></i><b>Blood</b><em class="chip">Inkdrop</em><em class="chip ghost">v2</em></div>
-    <span class="sub">spectre wasm → wgsl · tempo tracker · <span id="sceneCount">1</span> scène</span>
+    <span class="sub">spectre wasm → wgsl · tempo tracker · <span id="sceneCount">1</span> scene</span>
   </div>
   <div class="sources">
-    <div class="seg" id="scenes" role="group" aria-label="Scène"></div>
-    <div class="seg" id="sources" role="group" aria-label="Source audio">
-      <button data-source="demo" aria-pressed="false">Démo</button>
-      <button data-source="mic" aria-pressed="false">Micro</button>
-      <button data-source="file" aria-pressed="false">Fichier</button>
+    <div class="seg" id="scenes" role="group" aria-label="Scene"></div>
+    <div class="seg" id="sources" role="group" aria-label="Audio source">
+      <button data-source="demo" aria-pressed="false">Demo</button>
+      <button data-source="mic" aria-pressed="false">Mic</button>
+      <button data-source="file" aria-pressed="false">File</button>
       <button data-source="stop" aria-pressed="false">Stop</button>
     </div>
-    <div class="seg" id="mute" role="group" aria-label="Sortie audio">
-      <button id="muteBtn" aria-pressed="false">Son</button>
+    <div class="seg" id="mute" role="group" aria-label="Audio output">
+      <button id="muteBtn" aria-pressed="false">Sound</button>
     </div>
   </div>
 </div>
@@ -193,10 +194,10 @@
     <div class="meters" id="meters"></div>
   </section>
   <section class="panel controls" aria-label="Shader controls">
-    <h2 id="sceneTitle">Inkdrop · uniform 112 o</h2>
+    <h2 id="sceneTitle">Inkdrop · uniform 112 B</h2>
     <div class="line">
-      <label>morceau</label>
-      <div class="seg" id="songs" role="group" aria-label="Morceau (preset)"></div>
+      <label>track</label>
+      <div class="seg" id="songs" role="group" aria-label="Track (preset)"></div>
     </div>
     <div class="line">
       <label>mode</label>
@@ -208,11 +209,12 @@
     </div>
     <div class="line"><label for="gain">gain</label><input id="gain" type="range" min="0" max="2" step="0.01" value="1"></div>
     <div class="line"><label for="warp">warp</label><input id="warp" type="range" min="0.2" max="2.5" step="0.01" value="1"></div>
-    <div class="hint">Goutte d'encre tramée (SDF + bayer8/ign) sur papier #0a0a0a, palette Blood #dc1f3a · #f4ede4 : un front d'onde par beat qui se casse en stipple, halo tramé jamais posé sur la silhouette. Modes : drop · storm · fracture.</div>
-    <div class="small" id="diag">audio : —</div>
+    <div class="hint">Halftone ink drop (SDF + bayer8/ign) on #0a0a0a paper, Blood palette #dc1f3a · #f4ede4: one wavefront per beat that breaks into stipple, halo never over the silhouette. Modes: drop · storm · fracture.</div>
+    <div class="small" id="diag">audio: —</div>
     <details class="about">
       <summary>About</summary>
-      <p>INKDROP — la démo audio-réactive de BLOOD : une goutte d'encre pourpre tramée en points sur papier noir. Le DSP spectral (analyseur Blood → wasm32, 7 features) et un tempo tracker (bpm, phase, mesure) pilotent un shader WGSL rendu en WebGPU : 16 paramètres, 3 modes — drop (la goutte et son front d'onde par beat, qui se casse en stipple), storm (globules tramés), fracture (fissures log-polaires). Esthétique et palette relevées sur blood-lang.org : #0a0a0a · #dc1f3a · #f4ede4, trame ordonnée bayer8/ign, encres wine → red → bone, grain papier.</p>
+      <p class="lead">A drop of blood-red ink hangs in the dark, swells with the low end of the music and throws a ring on every beat, printed dot by dot like a screen print.</p>
+      <p>Under the hood: a spectral analyser written in Blood and compiled to WebAssembly (7 features — level, bass, mid, treble, beat, flux, centroid) plus a tempo tracker (bpm, beat phase, bar) feed a hand-written WGSL shader on WebGPU — 16 parameters, 3 modes (drop: the drop and its wavefront; storm: a field of halftone globes; fracture: log-polar cracks). Look and palette after blood-lang.org: #0a0a0a · #dc1f3a · #f4ede4, ordered dither (bayer8 / ign), inks stacked wine → red → bone, paper grain.</p>
     </details>
   </section>
 </div>

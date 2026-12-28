@@ -2,7 +2,7 @@
   {
     "id": "dustempo",
     "label": "Dustempo",
-    "title": "Cycle of Sound — Dustempo (extrait)",
+    "title": "Cycle of Sound — Dustempo (excerpt)",
     "bpm": 120,
     "scene": "inkdrop",
     "mode": 0,
@@ -12,7 +12,7 @@
   {
     "id": "muller",
     "label": "Thomas Muller remix",
-    "title": "Dustempo — Thomas Muller remix (extrait)",
+    "title": "Dustempo — Thomas Muller remix (excerpt)",
     "bpm": 120,
     "scene": "inkdrop",
     "mode": 1,
@@ -22,7 +22,7 @@
   {
     "id": "atum",
     "label": "ATUM remix",
-    "title": "Dustempo — ATUM remix (extrait)",
+    "title": "Dustempo — ATUM remix (excerpt)",
     "bpm": 120,
     "scene": "inkdrop",
     "mode": 2,

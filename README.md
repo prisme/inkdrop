@@ -1,205 +1,202 @@
-# INKDROP — démo audio-réactive Blood → WebGPU (v2)
+# INKDROP — audio-reactive Blood → WebGPU demo (v2)
 
-**v2 remplace la librairie de 7 scènes par une seule pièce**, *Inkdrop* : une goutte d'encre pourpre
-tramée en points sur papier noir, dans l'esthétique **rouge / blanc / noir de Blood** (blood-lang.org,
-finale *Requiem*, drum machine `beat.wasm`). Les 7 scènes v1 sont archivées dans `archive/shaders/`
-(+ historique git) — elles ne sont plus compilées ni servies.
+**v2 replaces the 7-scene library with a single piece**, *Inkdrop*: a drop of crimson ink printed dot
+by dot on black paper, in **Blood's red / white / black aesthetic** (blood-lang.org, the *Requiem*
+finale, the `beat.wasm` drum machine). The seven v1 scenes are archived in `archive/shaders/`
+(+ git history) — they are no longer compiled or served.
 
-![Inkdrop, mode drop](docs/shot-desktop.png)
+![Inkdrop, drop mode](docs/shot-desktop.png)
 
-| mode | ce que c'est | capture |
+| mode | what it is | shot |
 | --- | --- | --- |
-| `drop` | la goutte + un front d'onde par beat qui se casse en stipple | `docs/shot-desktop.png` |
-| `storm` | le champ de globules tramés (beat machine) qui tourne autour d'elle | `docs/shot-storm.png` |
-| `fracture` | fissures log-polaires qui courent avec le beat autour de la goutte | `docs/shot-fracture.png` |
+| `drop` | the drop + one wavefront per beat that breaks into stipple | `docs/shot-desktop.png` |
+| `storm` | the field of halftone globes (beat machine) turning around it | `docs/shot-storm.png` |
+| `fracture` | log-polar cracks running outward with the beat around the drop | `docs/shot-fracture.png` |
 
 ![iPhone](docs/shot-iphone.png)
 
-## L'esthétique Blood — rouge / blanc / noir
+## The Blood aesthetic — red / white / black
 
-Relevé dans `anomalyco/blood` (dossier `site/`) : tokens `site/builder/styles.css`, constantes et
-helpers du shader du finale `site/requiem/req_gpu_shaders.blood`, carte OG `site/card.png`, still du
-drum machine `site/beat-still.png`, capture du hero de blood-lang.org.
+Taken from `anomalyco/blood` (`site/` folder): tokens in `site/builder/styles.css`, constants and
+helpers of the finale shader `site/requiem/req_gpu_shaders.blood`, the OG card `site/card.png`, the
+drum machine still `site/beat-still.png`, a capture of the blood-lang.org hero.
 
-| rôle | hex | token / shader |
+| role | hex | token / shader |
 | --- | --- | --- |
-| fond page | `#0b0909` (`#0a0a0a` dans le shader) | `--bg` / `BG` |
-| panneau | `#131010` · ligne `#2b2424` | `--surface` / `--line` |
-| vin sombre | `#1e0308` | `WINE_D` |
-| vin | `#3d0610` | `WINE` |
-| **rouge sang** | `#e01e32` (`#dc1f3a` dans le shader) | `--accent` / `RED` |
-| ember | `#ff4254` (`#f75c40` en shader) | `--ember` / `EMBER` |
-| os (blanc papier) | `#f3efe6` (`#f4ede4`) | `--ink` / `BONE` |
-| texte secondaire | `#9c938d` | `--muted` |
+| page background | `#0b0909` (`#0a0a0a` in the shader) | `--bg` / `BG` |
+| panel | `#131010` · line `#2b2424` | `--surface` / `--line` |
+| dark wine | `#1e0308` | `WINE_D` |
+| wine | `#3d0610` | `WINE` |
+| **blood red** | `#e01e32` (`#dc1f3a` in the shader) | `--accent` / `RED` |
+| ember | `#ff4254` (`#f75c40` in shader) | `--ember` / `EMBER` |
+| bone (paper white) | `#f3efe6` (`#f4ede4`) | `--ink` / `BONE` |
+| secondary text | `#9c938d` | `--muted` |
 
-Jamais de blanc pur, jamais de dégradé lisse : le rouge est l'accent (onglet actif, liens, chips
-noir-sur-rouge, barres hachurées), le blanc est chaud, le noir est chaud. Typo : condensé extra-gras
-pour le wordmark (`Anton` → Impact en fallback d'`OpenMono UC`), mono minuscules pour le corps
-(`OpenMono Kinky` → `ui-monospace`/SF Mono), labels majuscules espacés.
+Never pure white, never a smooth gradient: red is the accent (active tab, links, black-on-red chips,
+hatched bars), white is warm, black is warm. Type: extra-bold condensed for the wordmark (`Anton` →
+Impact as fallback for `OpenMono UC`), lowercase mono for body copy (`OpenMono Kinky` →
+`ui-monospace`/SF Mono), spaced uppercase labels.
 
-**La recette shader** (portée dans notre sous-ensemble WGSL) :
+**The shader recipe** (ported into our WGSL subset):
 
 ```
-ink(cov, th)  = step(th, cov)                      // encre ou pas : point dur, pas de glow lisse
-lay(a, col, k) = mix(a, col, clamp(k, 0., 1.))     // empile une encre
-by = bayer8(grid) · ig = ign(center + 0.37)        // trame ordonnée + interleaved gradient noise
+ink(cov, th)  = step(th, cov)                      // ink or no ink: a hard dot, no smooth glow
+lay(a, col, k) = mix(a, col, clamp(k, 0., 1.))     // stack one ink
+by = bayer8(grid) · ig = ign(center + 0.37)        // ordered dither + interleaved gradient noise
 ```
 
-- **cellule d'impression de 2 px CSS** (`cell = 2 · frame.dpr`) : chaque pixel est un point de la
-  trame → `grid = floor(px / cell)`, la scène est évaluée au centre de la cellule.
-- **calques** : `wine → red → bone` (+ `wineD`, `ember`) posés par `ink(couverture, seuil)` dans cet
-  ordre ; le corps de la goutte est une encre dure dans sa couleur de chaleur.
-- **la goutte** = `sd_drop` (bulbe + pointe, tangentes — même construction que `sdDrop` du finale),
-  gonfle avec `bass` + pulsation (`throb = 1 + 0.22·pulse·lock + 0.10·bass`).
-- **halo / corona** = `exp(-sd/…)` tramé, **jamais sur la silhouette** ; s'épaissit au beat.
-- **front d'onde** (1 par beat) : `rs = 0.085 + 0.50·phase`, anneau razor `1 - smoothstep(0.0015,
-  0.0075, |sd - rs|)`, crête os → **se casse en stipple** quand `fade = 1 - phase` décroît.
-- **motes** = hash de cellule (0,3 %) en bande annulaire, couleur ember, densité ∝ `treble`.
-- **storm** : grille de sphères 7×7 (boucle 3×3), chaque colonne écoute sa bande (bass à gauche,
-  treble à droite), shading `lit = dot(n, L)`, corps rouge en trame, cap os `lit⁹` ; le champ tourne
-  d'une case par mesure (`bar`).
-- **fracture** : espace log-polaire (`u = angle/2π·24`, `v = log(r)·4.2`), fissures hairline aux
-  parois de cellule avec 20 % de cases vides, `lead = 0.20 + 0.55·phase·(…)` → elles courent avec
-  le beat, pointe blanc-chaud, cassées en stipple.
-- **papier** : `grain(px, 0.035)` + vignette `1 - 0.45·smoothstep(0.30, 0.85, |p|)` ; sortie sRGB
-  directe (pas de tonemap : les encres restent exactes : `#dc1f3a`, `#f4ede4`, `#0a0a0a`).
-- `bar` : la goutte reste droite (léger balancement ±5,7°) ; c'est la plaque autour qui tourne
-  (trame de l'onde, champ storm, fissures, étincelles).
+- **2 CSS px print cell** (`cell = 2 · frame.dpr`): every pixel is one dot of the screen →
+  `grid = floor(px / cell)`, the scene is evaluated at the centre of the cell.
+- **layers**: `wine → red → bone` (+ `wineD`, `ember`) laid with `ink(coverage, threshold)` in that
+  order; the drop body is a hard ink in its heat colour.
+- **the drop** = `sd_drop` (bulb + tip, tangents — same construction as the finale's `sdDrop`),
+  swells with `bass` + pulse (`throb = 1 + 0.22·pulse·lock + 0.10·bass`).
+- **halo / corona** = dithered `exp(-sd/…)`, **never over the silhouette**; thickens on the beat.
+- **wavefront** (one per beat): `rs = 0.085 + 0.50·phase`, razor ring `1 - smoothstep(0.0015,
+  0.0075, |sd - rs|)`, bone crest → **breaks into stipple** as `fade = 1 - phase` decays.
+- **motes** = cell hash (0.3 %) in an annulus band, ember colour, density ∝ `treble`.
+- **storm**: 7×7 sphere grid (3×3 loop), each column listens to its band (bass left, treble right),
+  shading `lit = dot(n, L)`, red body in halftone, bone cap `lit⁹`; the field turns one cell per bar.
+- **fracture**: log-polar space (`u = angle/2π·24`, `v = log(r)·4.2`), hairline cracks on cell walls
+  with 20 % of cells empty, `lead = 0.20 + 0.55·phase·(…)` → they run with the beat, white-hot tip,
+  broken into stipple.
+- **paper**: `grain(px, 0.035)` + vignette `1 - 0.45·smoothstep(0.30, 0.85, |p|)`; straight sRGB
+  output (no tonemap: the inks stay exact — `#dc1f3a`, `#f4ede4`, `#0a0a0a`).
+- `bar`: the drop stays upright (a ±5.7° sway); the plate around it turns (wavefront dither, storm
+  field, cracks, motes).
 
-## Contrat d'uniform (112 o, inchangé)
+## Uniform contract (112 B, unchanged)
 
-`level, bass, mid, treble, beat, flux, centroid, tempo, phase, bar` (10 f32) puis `gain`, `mode`
-(u32 : 0 drop · 1 storm · 2 fracture), `warp`, et 3 couleurs `hot` `#dc1f3a`, `cold` `#f4ede4`,
-`abyss` `#0a0a0a`. Même hôte WebGPU qu'en v1 : `?scene=inkdrop` reste un deep link valide. Les
-presets de morceaux choisissent le mode : **Dustempo → drop**, **Thomas Muller remix → storm**,
-**ATUM remix → fracture**.
+`level, bass, mid, treble, beat, flux, centroid, tempo, phase, bar` (10 f32), then `gain`, `mode`
+(u32: 0 drop · 1 storm · 2 fracture), `warp`, and 3 colours `hot` `#dc1f3a`, `cold` `#f4ede4`,
+`abyss` `#0a0a0a`. Same WebGPU host as v1: `?scene=inkdrop` is still a valid deep link. Track presets
+pick the mode: **Dustempo → drop**, **Thomas Muller remix → storm**, **ATUM remix → fracture**.
 
 ## Pipeline
 
 ```
-micro / fichier / preset m4a ─► AudioContext ─┬─► bus ─► master (volume) ─► sortie               (son)
-                                              │      └─► AudioWorklet tap ─► ar.gen → dsp.wasm    (7 features)
-                                              └─► realtime-bpm-analyzer (worklet) → PLL tempo/phase/bar
-dsp.wasm (Blood, spectre) ──ar_frame──► 10 monitors + params ──► uniform 112 o ──► WGSL (inkdrop) ─► WebGPU
+mic / file / m4a preset ─► AudioContext ─┬─► bus ─► master (volume) ─► output                   (sound)
+                                         │      └─► AudioWorklet tap ─► ar.gen → dsp.wasm      (7 features)
+                                         └─► realtime-bpm-analyzer (worklet) → PLL tempo/phase/bar
+dsp.wasm (Blood, spectre) ──ar_frame──► 10 monitors + params ──► 112 B uniform ──► WGSL (inkdrop) ─► WebGPU
 ```
 
-DSP inchangé depuis v1 (`src/dsp/analyzer.blood` : FFT Hann 2048, anneau 4096, hop 1024, 3 bandes
-30–220 / 220–1800 / 1,8–9 kHz, plancher −60 dB, onset cooldown 130 ms, 7 features) ; `tempo/phase/bar`
-viennent du PLL `web/tempo.js` alimenté par `realtime-bpm-analyzer` 6.3.1 vendoré. Hôte : `web/index.html`
-(HUD Blood : wordmark goutte + `BLOOD`, chips, onglets soulignés rouge, barres hachurées, scrims),
-`web/app.js`, `web/tap-worklet.js`, `web/tempo.js`. `#diag` affiche `audio running · 48000 Hz ·
-worklet N blocs` ; `window.__ar` expose `snapshot()`, `playSong(id)`, `features`, `pump(n)`, etc.
+DSP unchanged since v1 (`src/dsp/analyzer.blood`: Hann FFT 2048, ring 4096, hop 1024, 3 bands
+30–220 / 220–1800 / 1.8–9 kHz, −60 dB floor, onset cooldown 130 ms, 7 features); `tempo/phase/bar`
+come from the `web/tempo.js` PLL fed by the vendored `realtime-bpm-analyzer` 6.3.1. Host:
+`web/index.html` (Blood HUD: drop wordmark + `BLOOD`, chips, red-underlined tabs, hatched bars,
+scrims), `web/app.js`, `web/tap-worklet.js`, `web/tempo.js`. `#diag` shows `audio running · 48000 Hz
+· worklet N blocks`; `window.__ar` exposes `snapshot()`, `playSong(id)`, `features`, `pump(n)`, etc.
 
-## Démarrer
+## Getting started
 
 ```sh
-./build.sh                       # blood check + test, gen web/shaders/*, dsp.wasm, smoke wasm, PNG, vgpu
+./build.sh                       # blood check + test, gen web/shaders/*, dsp.wasm, wasm smoke, PNG, vgpu
 python3 -m http.server 8791 --directory web
-# ouvrir http://127.0.0.1:8791/ dans Chrome/Edge 113+ ou Safari 26+ (WebGPU)
+# open http://127.0.0.1:8791/ in Chrome/Edge 113+ or Safari 26+ (WebGPU)
 ```
 
-Cliquer la plaque rouge **« Lancer la démo »** au centre du canvas (= source Démo : kick 4-on-floor,
-hats, basse saw, pad ; 1er clic = AudioContext + geste) — la plaque revient au Stop — ou un onglet
-(Démo · Micro · Fichier · Son coupe la sortie), un morceau preset, ou glisser un fichier.
+Click the red **“Play the demo”** plate in the middle of the canvas (= Demo source: 4-on-floor kick,
+hats, saw bass, pad; first click = AudioContext + gesture) — the plate comes back on Stop — or a tab
+(Demo · Mic · File · Sound mutes the output), a track preset, or drop a file.
 
-![Bouton play au boot](docs/shot-play.png)
+![Play plate at boot](docs/shot-play.png)
 
-Le panneau de droite se termine par un bloc `<details>` **About** (fermé par défaut, marqueur `+` rouge
-qui devient `−`) : un paragraphe de description de la pièce (DSP Blood → wasm, tempo tracker, shader
-WGSL, 3 modes, palette Blood, trame bayer8/ign) — `docs/shot-about.png`.
+The right-hand panel ends with a collapsible `<details>` **About** block (closed by default, red `+`
+marker turning into `−`): a plain-language sentence first, then the technical detail (Blood → wasm
+DSP, tempo tracker, WGSL shader, 3 modes, Blood palette, bayer8/ign dither) — `docs/shot-about.png`.
 
-**Focus** : quand l'onglet ou la fenêtre perd le focus (`window blur`, `visibilitychange` caché), la
-scène s'arrête — `pauseScene()` annule le tick en attente (plus de rAF, plus de travail GPU) ; l'audio
-continue de jouer et le wasm continue de recevoir les blocs du worklet ; au retour (`focus`, onglet
-visible) `resumeScene()` relance la boucle (dt recalé). Un onglet ouvert en arrière-plan démarre en
-pause ; `__ar.scenePaused` expose l'état et `__ar.pump(n)` force le rendu même en pause. Vérifié :
-blur → frames figées (55→55 sur 1,2 s), worklet 188→251 blocs, `audio running` ; focus → frames
-repartent ; onglet caché simulé → pause puis reprise.
+**Focus**: when the tab or the window loses focus (`window blur`, hidden `visibilitychange`), the
+scene stops — `pauseScene()` cancels the pending tick (no rAF, no GPU work); audio keeps playing and
+the wasm keeps receiving the worklet blocks; on return (`focus`, visible tab) `resumeScene()` restarts
+the loop (dt re-based). A tab opened in the background starts paused; `__ar.scenePaused` exposes the
+state and `__ar.pump(n)` forces a frame even while paused. Verified: blur → frames frozen (55→55 over
+1.2 s), worklet 188→251 blocks, `audio running`; focus → frames resume; simulated hidden tab → pause
+then resume.
 
-Outils : `blood run ar.gen.main` (WGSL + rendus CPU 3 états),
-`node tools/vgpu_render.mjs [--write]` (GPU Dawn vs référence CPU), `node tools/vgpu_modes_sheet.mjs`
-(planche 3 modes), `node tools/vgpu_frame.mjs inkdrop 1 0.8 out.png` (une frame à une phase donnée),
-`npm run songs` (presets m4a 45 s AAC 112 kbps), `npm run deploy`.
+Tools: `blood run ar.gen.main` (WGSL + 3 CPU states), `node tools/vgpu_render.mjs [--write]` (Dawn
+GPU vs CPU reference), `node tools/vgpu_modes_sheet.mjs` (3-mode sheet), `node tools/vgpu_frame.mjs
+inkdrop 1 0.8 out.png` (one frame at a given phase), `npm run songs` (45 s AAC 112 kbps m4a presets),
+`npm run deploy`.
 
 ## iPhone / iOS (Safari 26+, WebGPU)
 
-Deux mises en page : ≥ 760 px = HUD en calques sur le canvas ; < 760 px = canvas 16:10 en haut, les
-panneaux coulent, la page défile (émulation 390×844 : `scrollWidth 390`, canvas 780×488 px à DPR 3,
-0 débordement).
+Two layouts: ≥ 760 px = HUD layered over the canvas; < 760 px = 16:10 canvas on top, panels flow
+below, the page scrolls (390×844 emulation: `scrollWidth 390`, 780×488 px canvas at DPR 3, no
+overflow).
 
-- **viewport** : `viewport-fit=cover` + `env(safe-area-inset-*)`, `100dvh`,
-  `apple-mobile-web-app-capable`, `theme-color #0b0909`, icône 180 px (goutte tramée),
-  `touch-action: manipulation`, boutons ≥ 40 px, pouces de slider 20×22 px.
-- **audio iOS** : `navigator.audioSession.type = 'playback'` (le commutateur silencieux ne coupe
-  plus le son), `AudioContext.resume()` **synchroniquement dans le geste** avant tout `await` +
-  buffer silencieux d'1 échantillon joué dans le geste (unlock classique), reprise auto sur
-  `visibilitychange` / `pointerdown`, bandeau « Son en pause — touchez l'écran pour reprendre ».
-- **chemin audio découplé du worklet** (correctif « pas de son sur iOS ») :
-  `sources → bus → master (volume) → destination` (audible) et
-  `bus → tap (AudioWorkletNode) → gain 0 → destination` (analyse seule : wasm + tempo). Worklet
-  **optionnel** (échec de `addModule`/node → son OK, features 0, `status.workletError`), options du
-  node avec fallback, blocs postés en *structured clone* sans liste de transfert, `inputs` vides
-  tolérés. L'init est mémoïsée et **n'attend jamais `resume()`** (WebKit peut laisser la promesse
-  pendante = suspect n°1 du silence). `?worklet=0` simule un worklet cassé : vérifié, le bus sort
-  0.227 RMS, features à 0 ; worklet débranché en lecture : blocks figés, bus 0.15 RMS.
-- **diagnostic visible sur téléphone** : `#diag` — `audio running · 48000 Hz · worklet N blocs`
-  (ou `audio suspended · … · touchez l'écran`, `worklet KO (…)`).
-- **GPU** : dpr plafonné à 2, largeur 1600 px, qualité adaptative (fps < 27 → ×0.875, remonte à
-  > 52), reprise sur `device.lost`.
-- **Testé** : émulation iPhone 390×844 DPR 3 tactile UA Safari iOS (navigateur local Metal) — boot,
-  plaque play centrée dans le canvas (163×40 à (113,102)), tap → `demo`, `audio running`, 141 blocs,
-  46,8 fps ; tap Thomas Muller remix → `song:muller` / `storm`, `audio running`, 412 blocs, `bpm 120`
-  (`docs/shot-iphone-play.png`, `shot-iphone.png`). **Pas testé sur un iPhone physique** (Xcode 27.1
-  sans runtime Simulator ici) : à confirmer sur l'appareil.
+- **viewport**: `viewport-fit=cover` + `env(safe-area-inset-*)`, `100dvh`,
+  `apple-mobile-web-app-capable`, `theme-color #0b0909`, 180 px icon (halftone drop),
+  `touch-action: manipulation`, buttons ≥ 40 px, slider thumbs 20×22 px.
+- **iOS audio**: `navigator.audioSession.type = 'playback'` (the ringer switch no longer mutes it),
+  `AudioContext.resume()` **synchronously in the gesture** before any `await` + a 1-sample silent
+  buffer played in the gesture (classic unlock), auto-resume on `visibilitychange` / `pointerdown`,
+  banner “Sound paused — tap to resume”.
+- **audio path decoupled from the worklet** (the “no sound on iOS” fix):
+  `sources → bus → master (volume) → destination` (audible) and
+  `bus → tap (AudioWorkletNode) → gain 0 → destination` (analysis only: wasm + tempo). The worklet
+  is **optional** (`addModule`/node failure → sound still works, features 0, `status.workletError`),
+  node options with a fallback, blocks posted as a *structured clone* without a transfer list, empty
+  `inputs` tolerated. Init is memoised and **never awaits `resume()`** (WebKit can leave the promise
+  pending — the #1 silence suspect). `?worklet=0` simulates a broken worklet: verified, the bus still
+  outputs 0.227 RMS with features at 0; worklet disconnected mid-playback: blocks frozen, bus still
+  0.15 RMS.
+- **phone diagnostic**: `#diag` — `audio running · 48000 Hz · worklet N blocks` (or
+  `audio suspended · … · tap to resume`, `worklet failed (…)`).
+- **GPU**: dpr capped at 2, 1600 px width, adaptive quality (fps < 27 → ×0.875, climbs back above
+  52), resume on `device.lost`.
+- **Tested**: iPhone emulation 390×844 DPR 3 touch Safari-iOS UA (local Metal browser) — boot, play
+  plate centred in the canvas (163×40 at (113,102)), tap → `demo`, `audio running`, 141 blocks,
+  46.8 fps; tap Thomas Muller remix → `song:muller` / `storm`, `audio running`, 412 blocks, `bpm 120`
+  (`docs/shot-iphone-play.png`, `shot-iphone.png`). **Not tested on a physical iPhone** (Xcode 27.1
+  without a Simulator runtime here): to be confirmed on the device.
 
-## En ligne — Cloudflare Workers (static assets)
+## Live — Cloudflare Workers (static assets)
 
 **https://audio-reactive-webgpu.jeremy-saintprix.workers.dev**
 
-`wrangler.jsonc` : worker sans script, `assets.directory = "./web"` ; `web/_headers` : `no-cache`
-pour HTML/JS/shaders json, 1 h pour `dsp.wasm`, 24 h pour `songs/*` et `vendor/*`. Déploiement :
-`npm run deploy` (= `npx wrangler deploy`, wrangler 4.177 en devDependency, OAuth local). Vérifier :
-`curl -sI …/dsp.wasm` → `application/wasm` ; `curl -s …/songs/index.json`. Piège déjà vu : un asset
-fraîchement publié peut rester quelques minutes en 404/ancien (`error code: 1042`) → relancer
-`npx wrangler deploy` (il ne ré-uploade que les changements).
+`wrangler.jsonc`: script-less worker, `assets.directory = "./web"`; `web/_headers`: `no-cache` for
+HTML/JS/shader JSON, 1 h for `dsp.wasm`, 24 h for `songs/*` and `vendor/*`. Deploy: `npm run deploy`
+(= `npx wrangler deploy`, wrangler 4.177 as a devDependency, local OAuth). Check: `curl -sI …/dsp.wasm`
+→ `application/wasm`; `curl -s …/songs/index.json`. Known trap: a freshly published asset can stay
+404/stale for a few minutes (`error code: 1042`) → re-run `npx wrangler deploy` (it only re-uploads
+the changes).
 
-## Blood 0.0.24 — ce qu'il faut savoir (rappel v1)
+## Blood 0.0.24 — what to know (v1 recap)
 
-Sous-ensemble WGSL maison : pas de matrices/structs/tableaux utilisateurs, boucles `for` autorisées
-dans un budget partagé de 256 itérations/fragment, `select()` plutôt que `if` dans les expressions,
-pas de `mod()` → `%` ; prélude : `hash11/12/22/33`, `rot2`, `noise`/`fbm`/`voronoi`, `ign`,
-`bayer4`, `bayer8`, `grain(px, amount)`. Blood : pas de `let mut`, `mut` au site d'appel, pas
-d'imports, `@export` + `ffi: Ffi { symbols }`, fetch `{cache:'no-store'}` ; `blood test` sur les
-rendus CPU peut dépasser 30 s → `BLOOD_TEST_TIMEOUT_MS=120000` (déjà dans `build.sh`). Lint : 0
-finding.
+Home-made WGSL subset: no user matrices/structs/arrays, `for` loops allowed within a shared budget of
+256 iterations/fragment, `select()` instead of `if` inside expressions, no `mod()` → `%`; prelude:
+`hash11/12/22/33`, `rot2`, `noise`/`fbm`/`voronoi`, `ign`, `bayer4`, `bayer8`, `grain(px, amount)`.
+Blood: no `let mut`, `mut` at the call site, no imports, `@export` + `ffi: Ffi { symbols }`, fetch
+`{cache:'no-store'}`; `blood test` on CPU renders can exceed 30 s → `BLOOD_TEST_TIMEOUT_MS=120000`
+(already in `build.sh`). Lint: 0 findings.
 
-## Arborescence (v2)
+## Tree (v2)
 
 ```
-src/shaders/inkdrop.blood     la pièce : INKDROP_WGSL (@shader, 16 params, 3 modes)
+src/shaders/inkdrop.blood     the piece: INKDROP_WGSL (@shader, 16 params, 3 modes)
 src/shaders/catalog.blood     count() = 1, id_at(0) = "inkdrop", source() = INKDROP_WGSL
-src/dsp/, src/tools/          DSP + tests (inchangés v1)
-archive/shaders/              les 7 scènes v1 (plus compilées) + archive/tracks-v1.md, preview-tracks/
-web/                          index.html (HUD Blood), app.js, tempo.js, tap-worklet.js, vendor/
-web/shaders/inkdrop.{json,wgsl}, web/shaders/index.json    (* générés par ar.gen.main)
+src/dsp/, src/tools/          DSP + tests (unchanged from v1)
+archive/shaders/              the 7 v1 scenes (no longer compiled) + archive/tracks-v1.md, preview-tracks/
+web/                          index.html (Blood HUD, English), app.js, tempo.js, tap-worklet.js, vendor/
+web/shaders/inkdrop.{json,wgsl}, web/shaders/index.json    (* generated by ar.gen.main)
 web/songs/{dustempo,muller,atum}.m4a + index.json (scene inkdrop, modes 0/1/2)
-preview/contact-sheet.png     planche 3 états (silence | drop | rich)
-preview/modes-sheet.png       planche 3 modes (drop | storm | fracture)
-docs/shot-{desktop,storm,fracture,iphone}.png
-tools/                        vgpu (dont vgpu_frame.mjs), analyze_track.mjs, make_song_presets.py…
+preview/contact-sheet.png     3-state sheet (silence | drop | rich)
+preview/modes-sheet.png       3-mode sheet (drop | storm | fracture)
+docs/shot-{desktop,storm,fracture,iphone,play,about,iphone-play}.png
+tools/                        vgpu (incl. vgpu_frame.mjs), analyze_track.mjs, make_song_presets.py…
 ```
 
-## Versionnage (git)
+## Versioning (git)
 
-Un commit par étape (`type: résumé`), arbre vert avant chaque commit (`./build.sh`). v1 : 7 scènes
-(commits `d7c96ac` → `349d974` + correctif audio iOS), notes Obsidian « Audio Reactor WebGPU en
-Blood » et « Esthétique Blood — rouge blanc noir ». **v2 : cette pièce.**
+One commit per step (`type: summary`), green tree before each commit (`./build.sh`). v1: 7 scenes
+(commits `d7c96ac` → `349d974` + the iOS audio fix); **v2: this piece.**
 
-## Références
+## References
 
-- https://blood-lang.org — site officiel (esthétique, finale Requiem, beat machine)
+- https://blood-lang.org — official site (aesthetic, Requiem finale, beat machine)
 - `anomalyco/blood` → `site/builder/styles.css`, `site/requiem/req_gpu_shaders.blood`, `site/card.png`,
-  `site/beat-still.png`, `pkg/shader/library.blood` (prélude WGSL : `bayer8`, `ign`, `grain`)
-- `@blood_lang`, `@kitlangton` sur X (démos Blood)
-- vgpu (Vercel Labs) pour la validation GPU headless (Dawn/Metal)
-- realtime-bpm-analyzer 6.3.1 (Apache-2.0) — licence dans `web/vendor/realtime-bpm-analyzer.LICENSE.md`
+  `site/beat-still.png`, `pkg/shader/library.blood` (WGSL prelude: `bayer8`, `ign`, `grain`)
+- `@blood_lang`, `@kitlangton` on X (Blood demos)
+- vgpu (Vercel Labs) for headless GPU validation (Dawn/Metal)
+- realtime-bpm-analyzer 6.3.1 (Apache-2.0) — licence in `web/vendor/realtime-bpm-analyzer.LICENSE.md`

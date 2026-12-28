@@ -23,9 +23,9 @@ DEFAULT_TRACKS = os.path.expanduser("~/.hermes/profiles/shaders/cache/scratch/tr
 
 # (id, source wav, start s, label, title, scene, mode)
 PRESETS = [
-    ("dustempo", "dustempo.wav", 108.0, "Dustempo", "Cycle of Sound — Dustempo (extrait)", "inkdrop", 0),
-    ("muller", "muller.wav", 250.0, "Thomas Muller remix", "Dustempo — Thomas Muller remix (extrait)", "inkdrop", 1),
-    ("atum", "atum_dustempo.wav", 60.0, "ATUM remix", "Dustempo — ATUM remix (extrait)", "inkdrop", 2),
+    ("dustempo", "dustempo.wav", 108.0, "Dustempo", "Cycle of Sound — Dustempo (excerpt)", "inkdrop", 0),
+    ("muller", "muller.wav", 250.0, "Thomas Muller remix", "Dustempo — Thomas Muller remix (excerpt)", "inkdrop", 1),
+    ("atum", "atum_dustempo.wav", 60.0, "ATUM remix", "Dustempo — ATUM remix (excerpt)", "inkdrop", 2),
 ]
 
 

@@ -156,9 +156,9 @@ async function boot() {
   if (!inPtr || !outPtr) throw new Error('wasm allocation failed')
 
   status.stage = 'webgpu'
-  if (!navigator.gpu) throw new Error('WebGPU indisponible dans ce navigateur (Chrome/Edge 113+, Safari 26+, Firefox 141+).')
+  if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (Chrome/Edge 113+, Safari 26+, Firefox 141+).')
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
-  if (!adapter) throw new Error('Aucun adaptateur WebGPU (GPU désactivé ou non supporté).')
+  if (!adapter) throw new Error('No WebGPU adapter (GPU disabled or unsupported).')
   device = await adapter.requestDevice()
   const info = adapter.info ?? (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : null)
   status.gpu = info ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ') || 'gpu' : 'gpu'
@@ -259,7 +259,7 @@ async function loadScene(id) {
   })
   $('#gain').value = cfg.values.gain ?? 1
   $('#warp').value = cfg.values.warp ?? 1
-  $('#sceneTitle').textContent = meta.name + ' · uniform ' + cfg.size + ' o'
+  $('#sceneTitle').textContent = meta.name + ' · uniform ' + cfg.size + ' B'
   for (const b of document.querySelectorAll('#scenes button')) b.setAttribute('aria-pressed', String(b.dataset.scene === meta.id))
 }
 
@@ -270,7 +270,7 @@ async function selectScene(id) {
     await loadScene(id)
   } catch (err) {
     status.error = String(err?.stack || err)
-    banner('Scène « ' + id + ' » impossible : ' + (err?.message || err))
+    banner('Scene "' + id + '" failed: ' + (err?.message || err))
   }
 }
 
@@ -439,8 +439,8 @@ function updateHud(fps, w, h) {
   if (diag) {
     const st = audio.ctx ? audio.ctx.state : 'off'
     const sr = status.audioSampleRate ? Math.round(status.audioSampleRate) + ' Hz' : '— Hz'
-    const warn = audio.ctx && st !== 'running' ? ' · touchez l’écran' : ''
-    const wk = status.workletError ? 'worklet KO (' + status.workletError.slice(0, 28) + ')' : 'worklet ' + audio.workletBlocks + ' blocs'
+    const warn = audio.ctx && st !== 'running' ? ' · tap to resume' : ''
+    const wk = status.workletError ? 'worklet failed (' + status.workletError.slice(0, 28) + ')' : 'worklet ' + audio.workletBlocks + ' blocks'
     diag.textContent = `audio ${st} · ${sr} · ${wk}${warn}`
     diag.classList.toggle('bad', !!audio.ctx && st !== 'running')
   }
@@ -498,7 +498,7 @@ async function initAudio() {
   status.audioSampleRate = ctx.sampleRate
   ctx.onstatechange = () => {
     status.audioState = ctx.state
-    if (audio.ctx && audio.source && ctx.state !== 'running') banner('Son en pause (' + ctx.state + ') — touchez l’écran pour reprendre')
+    if (audio.ctx && audio.source && ctx.state !== 'running') banner('Sound paused (' + ctx.state + ') — tap to resume')
     else if (ctx.state === 'running' && !status.error) banner('')
   }
   // The analysis tap is optional: if AudioWorklet misbehaves (Safari is picky), the sound path
@@ -776,7 +776,7 @@ async function selectSource(name) {
     applyOutputGain()
   } catch (err) {
     status.error = String(err?.stack || err)
-    banner('Source « ' + name + ' » impossible : ' + (err?.message || err))
+    banner('Source "' + name + '" failed: ' + (err?.message || err))
   }
 }
 
@@ -807,7 +807,7 @@ async function startFile(file) {
     applyOutputGain()
   } catch (err) {
     status.error = String(err?.stack || err)
-    banner('Lecture du fichier impossible : ' + (err?.message || err))
+    banner('Could not play this file: ' + (err?.message || err))
   }
 }
 
@@ -848,7 +848,7 @@ async function playSong(preset) {
     applyOutputGain()
   } catch (err) {
     status.error = String(err?.stack || err)
-    banner('Morceau « ' + (preset.label || preset.id) + ' » impossible : ' + (err?.message || err))
+    banner('Track "' + (preset.label || preset.id) + '" failed: ' + (err?.message || err))
   }
 }
 
@@ -884,6 +884,7 @@ for (const b of document.querySelectorAll('#sources button')) {
 $('#muteBtn').addEventListener('click', () => {
   audio.muted = !audio.muted
   $('#muteBtn').setAttribute('aria-pressed', String(audio.muted))
+  $('#muteBtn').textContent = audio.muted ? 'Muted' : 'Sound'
   applyOutputGain()
 })
 // Play plate = the Demo source (kick, hats, bass, pad) in one tap, gesture included.

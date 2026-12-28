@@ -6,7 +6,7 @@ namespace ar.shaders
 /// breaks into stipple as it runs out. Palette: abyss #0a0a0a, hot #dc1f3a, cold #f4ede4.
 /// Modes: drop (the drop + wavefronts), storm (halftone globes around it), fracture (log-polar cracks).
 pub const INKDROP_WGSL: str = r#"// @shader name("Inkdrop") tags(blood, ink, halftone, animated)
-// @about("Le finale encre-sur-papier de BLOOD : une goutte pourpre tramée en points, un front d'onde par beat qui se casse en stipple. #0a0a0a · #dc1f3a · #f4ede4")
+// @about("A drop of blood-red ink hangs in the dark, swells with the music and throws a ring on every beat — printed dot by dot. #0a0a0a · #dc1f3a · #f4ede4")
 struct Params {
   // @folder("Audio")
   // @monitor label("Level")

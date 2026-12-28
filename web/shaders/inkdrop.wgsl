@@ -242,7 +242,7 @@ fn sd_round_box(p: vec2f, b: vec2f, r: f32) -> f32 {
   return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 // @shader name("Inkdrop") tags(blood, ink, halftone, animated)
-// @about("Le finale encre-sur-papier de BLOOD : une goutte pourpre tramée en points, un front d'onde par beat qui se casse en stipple. #0a0a0a · #dc1f3a · #f4ede4")
+// @about("A drop of blood-red ink hangs in the dark, swells with the music and throws a ring on every beat — printed dot by dot. #0a0a0a · #dc1f3a · #f4ede4")
 struct Params {
   // @folder("Audio")
   // @monitor label("Level")
