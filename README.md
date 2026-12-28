@@ -107,12 +107,14 @@ marker turning into `−`): a plain-language sentence first, then the technical 
 DSP, tempo tracker, WGSL shader, 3 modes, Blood palette, bayer8/ign dither) — `docs/shot-about.png`.
 
 **Focus**: when the tab or the window loses focus (`window blur`, hidden `visibilitychange`), the
-scene stops — `pauseScene()` cancels the pending tick (no rAF, no GPU work); audio keeps playing and
-the wasm keeps receiving the worklet blocks; on return (`focus`, visible tab) `resumeScene()` restarts
-the loop (dt re-based). A tab opened in the background starts paused; `__ar.scenePaused` exposes the
-state and `__ar.pump(n)` forces a frame even while paused. Verified: blur → frames frozen (55→55 over
-1.2 s), worklet 188→251 blocks, `audio running`; focus → frames resume; simulated hidden tab → pause
-then resume.
+scene **and the sound** stop — `pauseScene()` cancels the pending tick (no rAF, no GPU work) and
+suspends the AudioContext (`pauseAudioForFocus()` → `ctx.suspend()`; the source keeps its position —
+a pause, not a Stop, and no “sound paused” banner since it is intentional). On return (`focus`,
+visible tab) `resumeScene()` resumes the context (`resumeAudioForFocus()`) and restarts the loop (dt
+re-based). A tab opened in the background starts paused; `__ar.scenePaused` / `__ar.audioFocusPaused`
+expose the state and `__ar.pump(n)` forces a frame even while paused. Verified: blur → `audioState
+suspended`, `audioFocusPaused true`, blocks 210→210, frames 132→132, banner empty; focus → running,
+blocks 259→320, frames 156→180, `song:muller` kept, `bpm 120`; hidden/visible same.
 
 Tools: `blood run ar.gen.main` (WGSL + 3 CPU states), `node tools/vgpu_render.mjs [--write]` (Dawn
 GPU vs CPU reference), `node tools/vgpu_modes_sheet.mjs` (3-mode sheet), `node tools/vgpu_frame.mjs

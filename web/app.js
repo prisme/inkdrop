@@ -309,19 +309,36 @@ function cancelTick() {
   tickHandle = 0
 }
 
-// Stop the scene while the tab/window is not focused: no renders, no GPU work (audio keeps
-// playing, the wasm keeps receiving the worklet blocks). Resumed by focus/visibilitychange.
+// Stop the scene AND the sound while the tab/window is not focused: no renders, no GPU work, and
+// the AudioContext is suspended (the source keeps its position — a pause, not a Stop). Resumed by
+// focus/visibilitychange.
 function pauseScene() {
   if (paused) return
   paused = true
   status.scenePaused = true
   cancelTick()
+  pauseAudioForFocus()
 }
 function resumeScene() {
   if (!paused) return
   paused = false
   status.scenePaused = false
+  resumeAudioForFocus()
   if (holds === 0) restartLoop()
+}
+// Window blur silences the audio too: suspend the context while unfocused, resume on focus.
+function pauseAudioForFocus() {
+  if (audioFocusPaused || !audio.ctx || audio.source == null) return
+  if (audio.ctx.state !== 'running') return
+  audioFocusPaused = true
+  status.audioFocusPaused = true
+  audio.ctx.suspend().catch(() => {})
+}
+function resumeAudioForFocus() {
+  if (!audioFocusPaused) return
+  audioFocusPaused = false
+  status.audioFocusPaused = false
+  if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {})
 }
 // Hold the render loop for a short critical section (fetching / decoding a track) so the GPU work
 // never competes with the audio decoder on a phone. Reentrant: pair holdScene()/releaseScene().
@@ -469,6 +486,7 @@ function updateHud(fps, w, h) {
 
 // ---------------------------------------------------------------- audio capture
 const audio = { ctx: null, bus: null, tap: null, master: null, source: null, cleanup: null, muted: false, bpm: null, libraryKicks: false, workletBlocks: 0 }
+let audioFocusPaused = false // AudioContext suspended because the window lost focus (resumes on focus)
 
 function pushChunk(chunk) {
   if (!chunk) return
@@ -537,7 +555,7 @@ function initAudioCore() {
   status.outputLatency = ctx.outputLatency ?? null
   ctx.onstatechange = () => {
     status.audioState = ctx.state
-    if (audio.ctx && audio.source && ctx.state !== 'running') banner('Sound paused (' + ctx.state + ') — tap to resume')
+    if (audio.ctx && audio.source && ctx.state !== 'running' && !audioFocusPaused) banner('Sound paused (' + ctx.state + ') — tap to resume')
     else if (ctx.state === 'running' && !status.error) banner('')
   }
   const bus = ctx.createGain()
@@ -960,11 +978,12 @@ if (document.hidden) pauseScene()
 // iOS suspends / interrupts the AudioContext when the phone locks or the page is hidden: resume on
 // return and on the next touch (no-op on desktop).
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {})
+  if (!document.hidden && !paused && !audioFocusPaused && audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {})
 })
 window.addEventListener(
   'pointerdown',
   () => {
+    if (paused || audioFocusPaused) return
     if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {})
   },
   { passive: true },
@@ -1009,7 +1028,7 @@ status.songs = () => songs.list.map((preset) => preset.id)
 status.scenes = () => scenes.list.map((sc) => sc.id)
 status.setParam = setParam
 status.startFile = startFile
-status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, scenePaused: !!status.scenePaused, sceneHeld: !!status.sceneHeld, decodeMs: status.decodeMs, audioState: status.audioState, audioSampleRate: status.audioSampleRate, audioLatencyHint: status.audioLatencyHint, baseLatency: status.baseLatency, outputLatency: status.outputLatency, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
+status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, scenePaused: !!status.scenePaused, sceneHeld: !!status.sceneHeld, decodeMs: status.decodeMs, audioState: status.audioState, audioFocusPaused: !!status.audioFocusPaused, audioSampleRate: status.audioSampleRate, audioLatencyHint: status.audioLatencyHint, baseLatency: status.baseLatency, outputLatency: status.outputLatency, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
 // Manual frame pump: advances the loop synchronously (used by tests in headless browsers where
 // requestAnimationFrame and timers are throttled). Audio still arrives from the worklet in real time.
 status.pump = (frames = 30, dtMs = 16.7) => {
