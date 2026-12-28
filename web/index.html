@@ -62,7 +62,7 @@
   .hud, .panel { -webkit-user-select: none; user-select: none; }
   canvas#stage { touch-action: manipulation; }
   /* Blood tabs: flat mono labels, the active one underlined in arterial red. */
-  .seg { display: inline-flex; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 0; }
+  .seg { display: inline-flex; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 0;  flex-wrap: wrap; }
   .seg button { border: 0; background: transparent; padding: 7px 11px; font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
                 border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s, border-color .15s; }
   .seg button:hover { color: var(--ink); }

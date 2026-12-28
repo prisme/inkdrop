@@ -70,8 +70,9 @@ by = bayer8(grid) · ig = ign(center + 0.37)        // ordered dither + interlea
 `level, bass, mid, treble, beat, flux, centroid, tempo, phase, bar` (10 f32), then `gain`, `mode`
 (u32: 0 drop · 1 storm · 2 fracture), `warp`, and 3 colours `hot` `#dc1f3a`, `cold` `#f4ede4`,
 `abyss` `#0a0a0a`. Same WebGPU host as v1: `?scene=inkdrop` is still a valid deep link. Track presets
-pick the mode: **Thomas Muller remix → storm** (first in the list, starts at 0:00), **Dustempo → drop**,
-**ATUM remix → fracture**.
+pick the mode and the moment: **Thomas Muller remix → storm** (first, from 0:00) · **Dustempo → storm**
+(340 s, peak bass) · **Horizon → drop** (86 s, clean drop + halo) · **Metaphase 2 → fracture** (128 s,
+the crack web — the 86 s web looked as good but its novelty was too weak to lock a tempo) · **Dessert leaves → fracture** (150 s, the widest cracks).
 
 ## Pipeline
 
@@ -136,7 +137,7 @@ first one leaked (only the last cleanup was kept). Verified: 3 taps during a 400
 
 Tools: `blood run ar.gen.main` (WGSL + 3 CPU states), `node tools/vgpu_render.mjs [--write]` (Dawn
 GPU vs CPU reference), `node tools/vgpu_modes_sheet.mjs` (3-mode sheet), `node tools/vgpu_frame.mjs
-inkdrop 1 0.8 out.png` (one frame at a given phase), `npm run songs` (30 s AAC 96 kbps m4a presets, ~360 KB each),
+inkdrop 1 0.8 out.png` (one frame at a given phase), `npm run songs` (beat-aligned 60-beat seamless loops, AAC 96 kbps mono ~340–366 KB, RMS-normalised),
 `npm run deploy`.
 
 ## iPhone / iOS (Safari 26+, WebGPU)
@@ -164,13 +165,27 @@ overflow).
   120.5, muller 119.8 BPM; synthetic 120/124/90/150/132 all within ±0.5. `?worklet=0` still skips
   the tap (no features/tempo). History: v1 decoupled the sound from the worklet (bus → master vs
   bus → worklet → gain 0), v2.14 removed the worklet entirely.
+- **presets authored around their visual result (v2.15)**: the presets are now cut where the inkdrop
+  mode looks strongest, from tracks the user pointed at on the Sateshi disk (`Desktop-MUSIC`: Ghost
+  Rythm, Alyotis, ATUM, CYCLE OF SOUND, First Cycle…). Process: convert to 16-bit mono WAV
+  (`afconvert -f WAVE -d LEI16@44100 -c 1`), scan structure (`tools/track_structure.mjs`: level / bass
+  / treble per 0.25 s, storm/quiet/treble hotspots), render 6 s contact sheets of 24 track×moment×mode
+  candidates with the real analyser (`tools/vgpu_audio_frames.mjs`, `preview/cand/`), judge the
+  sheets, keep five. Each preset: start **aligned on a kick** (strongest 140 Hz-band onset within
+  ±1.2 s of the target), length **60 beats at the measured BPM** (120.02 / 120.03 / 122.06 / 125.00 /
+  124.99 → 30.00 / 29.99 / 29.49 / 28.80 / 28.80 s), **RMS-normalised to −12 dBFS** (peak 0.97 wins:
+  dessert lands at −18.3), 0.25 s tail-into-head crossfade. Final sheets rendered from the encoded
+  m4a (`preview/final/`): muller storm · dustempo storm · horizon drop · metaphase fracture · dessert
+  fracture. The old `atum` preset (ATUM remix of Dustempo — the same mix as `dustempo`) is gone,
+  replaced by three distinct tracks. `#songs` wraps to a second line now that there are five buttons.
 - **seamless preset loops (v2.12)**: the 30 s presets used to fade 0.35 s in and out, so every loop
   dropped to silence and came back ("chopped" every 30 s). `make_song_presets.py` now cuts **without
   any fade** and crossfades the *continuation* of the track (the audio past 30 s) into the head over
   `--xfade 0.25` s (`a[i] = raw[n+i]·(1−g) + raw[i]·g`), so the wrap is continuous. Verified on the
   decoded buffers: duration 30.000 s, head RMS ≈ body RMS (0.50 vs 0.51 on muller), seam jump
   0.003–0.010 vs typical sample step 0.06–0.20. Order of the buttons now follows the manifest:
-  Thomas Muller remix, Dustempo, ATUM remix.
+  Thomas Muller remix, Dustempo, ATUM remix (v2.15: Thomas Muller remix, Dustempo, Horizon, Metaphase 2,
+  Dessert leaves).
 - **light on the phone (v2.5)**: presets cut to **30 s AAC 96 kbps** (~360 KB, ~5.8 MB PCM instead of
   8.6), **prefetched as raw bytes at boot**; decoded on demand while the render loop is **held**
   (`holdScene()` → `cancelTick()`, no GPU work while the decoder runs: it no longer competes with

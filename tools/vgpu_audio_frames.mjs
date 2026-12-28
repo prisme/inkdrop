@@ -59,7 +59,7 @@ function readWav(file) {
     }
     off += 8 + size + (size & 1)
   }
-  if (!fmt || !data || fmt.format !== 1 || fmt.bits !== 16) throw new Error('expected 16-bit PCM WAV')
+  if (!fmt || !data || (fmt.format !== 1 && fmt.format !== 0xfffe) || fmt.bits !== 16) throw new Error('expected 16-bit PCM WAV')
   const step = fmt.channels * 2
   const n = Math.floor(data.size / step)
   const pcm = new Float32Array(n)

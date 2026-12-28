@@ -6,7 +6,7 @@
     "bpm": 120,
     "scene": "inkdrop",
     "mode": 1,
-    "secs": 30,
+    "secs": 30.0,
     "file": "songs/muller.m4a"
   },
   {
@@ -15,18 +15,38 @@
     "title": "Cycle of Sound — Dustempo",
     "bpm": 120,
     "scene": "inkdrop",
-    "mode": 0,
-    "secs": 30,
+    "mode": 1,
+    "secs": 29.99,
     "file": "songs/dustempo.m4a"
   },
   {
-    "id": "atum",
-    "label": "ATUM remix",
-    "title": "Dustempo — ATUM remix",
-    "bpm": 120,
+    "id": "horizon",
+    "label": "Horizon",
+    "title": "Cycle of Sound — Horizon",
+    "bpm": 122,
+    "scene": "inkdrop",
+    "mode": 0,
+    "secs": 29.49,
+    "file": "songs/horizon.m4a"
+  },
+  {
+    "id": "metaphase",
+    "label": "Metaphase 2",
+    "title": "ATUM — Metaphase 2 (ATUM remix)",
+    "bpm": 125,
     "scene": "inkdrop",
     "mode": 2,
-    "secs": 30,
-    "file": "songs/atum.m4a"
+    "secs": 28.8,
+    "file": "songs/metaphase.m4a"
+  },
+  {
+    "id": "dessert",
+    "label": "Dessert leaves",
+    "title": "Ghost Rythm — Dessert leaves",
+    "bpm": 125,
+    "scene": "inkdrop",
+    "mode": 2,
+    "secs": 28.8,
+    "file": "songs/dessert.m4a"
   }
 ]

@@ -25,7 +25,7 @@ let lastTempoAt = 0
 
 // Bump on every deploy that changes assets: cache-busts the CDN/phone copies of manifests and
 // songs (the edge can hold a URL for a day, and a stale manifest pointed at removed files).
-const BUILD = '2.7'
+const BUILD = '2.8'
 
 const status = {
   stage: 'boot',
