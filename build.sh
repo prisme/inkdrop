@@ -35,4 +35,4 @@ else
 fi
 
 echo "done. serve:  python3 -m http.server 8791 --directory web   then open http://127.0.0.1:8791/"
-echo "offline audio render:  node tools/vgpu_audio_frames.mjs samples/beat-loop.wav --shader rotozoom --out preview/frames  -> preview/frames/"
+echo "offline audio render:  node tools/vgpu_audio_frames.mjs samples/beat-loop.wav --shader inkdrop --out preview/frames  -> preview/frames/"

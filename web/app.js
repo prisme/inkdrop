@@ -127,6 +127,7 @@ async function boot() {
   status.scenes = manifest.map((sc) => sc.id)
   const countEl = $('#sceneCount')
   if (countEl) countEl.textContent = String(manifest.length)
+  if (manifest.length < 2) $('#scenes').hidden = true
 
   // Bundled song presets: excerpt + the scene/mode that fitted it (web/songs/index.json).
   try {

@@ -3,72 +3,97 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#05050b">
+<meta name="theme-color" content="#0b0909">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Audio Reactor">
+<meta name="apple-mobile-web-app-title" content="BLOOD">
 <meta name="format-detection" content="telephone=no">
 <link rel="apple-touch-icon" href="./icon-180.png">
-<title>Démo — 7 scènes audio-réactives · Blood → WebGPU</title>
+<title>INKDROP — BLOOD · démo audio-réactive</title>
 <style>
   :root {
-    --hot: #ff2d55;
-    --cold: #22d3ee;
-    --ink: #05050b;
-    --panel: rgba(12, 12, 22, 0.62);
-    --line: rgba(255, 255, 255, 0.10);
-    --text: #f3f4f8;
-    --muted: rgba(243, 244, 248, 0.58);
-    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --bg: #0b0909;
+    --surface: #131010;
+    --elevated: #1d1818;
+    --line: #2b2424;
+    --ink: #f3efe6;
+    --muted: #9c938d;
+    --accent: #e01e32;
+    --ember: #ff4254;
+    --wine: #3d0610;
+    --panel: rgba(19, 16, 16, 0.88);
+    --display: "Anton", Impact, "Arial Narrow", "Helvetica Neue", sans-serif;
+    --mono: "OpenMono Kinky", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); font-family: var(--sans); overflow: hidden; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 500 13px/1.45 var(--mono); overflow: hidden; -webkit-font-smoothing: antialiased; }
+  ::selection { background: var(--accent); color: #0b0909; }
   canvas#stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  body::after { content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none;
+                background: radial-gradient(120% 95% at 50% 42%, transparent 52%, rgba(4, 0, 1, 0.62) 100%); }
   .hud { position: fixed; z-index: 2; }
+  /* scrims so the brand and the panels stay readable over bright halftone */
+  .hud.top::before, .hud.bottom::before { content: ""; position: absolute; left: 0; right: 0; pointer-events: none; z-index: -1; }
+  .hud.top::before { top: 0; height: 150px; background: linear-gradient(180deg, rgba(11, 9, 9, 0.80), rgba(11, 9, 9, 0)); }
+  .hud.bottom::before { bottom: 0; height: 230px; background: linear-gradient(0deg, rgba(11, 9, 9, 0.74), rgba(11, 9, 9, 0)); }
   .top { top: 0; left: 0; right: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 22px; pointer-events: none; }
-  .brand { display: flex; flex-direction: column; gap: 2px; text-shadow: 0 1px 12px rgba(0,0,0,.6); }
-  .brand b { font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 650; }
-  .brand b i { color: var(--hot); font-style: normal; }
-  .brand span { font-size: 11.5px; color: var(--muted); letter-spacing: 0.06em; }
-  #about { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: min(46vw, 520px); }
+  .brand { display: flex; flex-direction: column; gap: 5px; min-width: 0; text-shadow: 0 1px 10px rgba(0, 0, 0, .7); }
+  .brand .mark { display: flex; align-items: center; gap: 10px; }
+  .brand b { font: 400 34px/0.9 var(--display); letter-spacing: 0.015em; text-transform: uppercase; color: var(--accent); }
+  .drop { width: 13px; height: 13px; background: var(--accent); border-radius: 0 50% 50% 50%; transform: rotate(45deg); display: inline-block; flex: none; }
+  .chip { font: 700 9.5px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; background: var(--accent); color: #0b0909; padding: 4px 6px 3px; font-style: normal; }
+  .chip.ghost { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); padding: 3px 5px 2px; }
+  .brand .sub { font: 500 10.5px/1.55 var(--mono); letter-spacing: .05em; color: var(--muted); }
+  #about { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: min(46vw, 520px); font: 500 10.5px/1.55 var(--mono); letter-spacing: .03em; color: var(--muted); }
+  .sources { display: flex; gap: 14px; pointer-events: auto; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; }
   .sources .seg { flex-wrap: wrap; justify-content: flex-end; }
-  .sources { display: flex; gap: 6px; pointer-events: auto; flex-wrap: wrap; justify-content: flex-end; }
   html { -webkit-text-size-adjust: 100%; }
   button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .hud, .panel { -webkit-user-select: none; user-select: none; }
   canvas#stage { touch-action: manipulation; }
-  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-  .seg button { border: 0; background: transparent; padding: 7px 14px; border-radius: 999px; font-size: 12.5px; letter-spacing: 0.02em; color: var(--muted); transition: background .18s, color .18s; }
-  .seg button:hover { color: var(--text); }
-  .seg button[aria-pressed="true"] { background: rgba(255,255,255,0.92); color: #0a0a12; font-weight: 600; }
+  /* Blood tabs: flat mono labels, the active one underlined in arterial red. */
+  .seg { display: inline-flex; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 0; }
+  .seg button { border: 0; background: transparent; padding: 7px 11px; font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+                border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s, border-color .15s; }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 700; }
   .seg button:disabled { opacity: .45; cursor: default; }
   .bottom { left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; padding: 18px 22px; pointer-events: none; flex-wrap: wrap; }
-  .panel { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); min-width: 0; }
-  .panel h2 { margin: 0 0 10px; font: 600 10.5px/1 var(--sans); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
-  .meters { display: grid; grid-template-columns: auto 1fr auto; gap: 7px 10px; align-items: center; width: min(340px, 74vw); }
-  .meters label { font: 500 11.5px/1 var(--mono); color: var(--muted); text-transform: lowercase; }
-  .meters .track { position: relative; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; }
-  .meters .fill { position: absolute; inset: 0; width: 100%; transform-origin: left center; transform: scaleX(0); border-radius: 99px; background: linear-gradient(90deg, var(--cold), var(--hot)); transition: transform .06s linear; }
-  .meters .num { font: 500 11px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; width: 3.2em; text-align: right; }
-  .meters .fill.hot { background: var(--hot); }
-  .controls { display: flex; flex-direction: column; gap: 12px; width: min(300px, 82vw); }
+  /* Panels: flat near-black sheets with a hairline and a red square bullet. */
+  .panel { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 12px 14px 13px;
+           backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); min-width: 0; }
+  .panel h2 { margin: 0 0 11px; display: flex; align-items: center; gap: 8px; font: 500 10px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+  .panel h2::before { content: ""; width: 7px; height: 7px; background: var(--accent); display: inline-block; flex: none; }
+  /* Meters: hatched bars (the site's hatch chart), red hatch on a hatched track. */
+  .meters { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; width: min(330px, 74vw); }
+  .meters label { font: 500 10.5px/1 var(--mono); letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+  .meters .track { position: relative; height: 9px; border: 1px solid var(--line); overflow: hidden;
+                   background: repeating-linear-gradient(45deg, rgba(243, 239, 230, 0.13) 0 1px, transparent 1px 4px); }
+  .meters .fill { position: absolute; inset: 0; width: 100%; transform-origin: left center; transform: scaleX(0); transition: transform .06s linear;
+                  background: repeating-linear-gradient(45deg, var(--accent) 0 2px, var(--wine) 2px 4px); }
+  .meters .num { font: 500 10.5px/1 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; width: 3.4em; text-align: right; }
+  .meters .fill.hot { background: repeating-linear-gradient(45deg, var(--ember) 0 2px, var(--wine) 2px 4px); }
+  .controls { display: flex; flex-direction: column; gap: 11px; width: min(310px, 84vw); }
   .controls .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .controls label { font: 500 11.5px/1 var(--mono); color: var(--muted); }
-  input[type="range"] { -webkit-appearance: none; appearance: none; width: 150px; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.16); outline: none; }
-  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--text); border: 2px solid #0a0a12; box-shadow: 0 0 0 1px rgba(255,255,255,.35); cursor: pointer; }
-  input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--text); border: 2px solid #0a0a12; cursor: pointer; }
-  .controls .seg button { padding: 6px 12px; }
-  .footer { position: fixed; right: 22px; top: 76px; z-index: 2; text-align: right; font: 500 11px/1.5 var(--mono); color: var(--muted); pointer-events: none; text-shadow: 0 1px 8px rgba(0,0,0,.8); }
-  .footer b { color: var(--text); font-weight: 600; }
-  .banner { position: fixed; z-index: 5; left: 50%; top: 22px; transform: translateX(-50%); max-width: min(720px, 92vw); background: rgba(255, 45, 85, 0.14); border: 1px solid rgba(255, 45, 85, 0.45); color: #ffd9df; border-radius: 12px; padding: 10px 14px; font: 500 12.5px/1.45 var(--mono); backdrop-filter: blur(12px); display: none; white-space: pre-wrap; }
+  .controls label { font: 500 10.5px/1 var(--mono); letter-spacing: .12em; color: var(--muted); text-transform: uppercase; }
+  input[type="range"] { -webkit-appearance: none; appearance: none; width: 150px; height: 18px; margin: 0; background: transparent; outline: none; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: rgba(243, 239, 230, 0.28); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 15px; margin-top: -7px; border-radius: 0; background: var(--accent); border: 1px solid var(--ink); cursor: pointer; }
+  input[type="range"]::-moz-range-track { height: 2px; background: var(--line); }
+  input[type="range"]::-moz-range-thumb { width: 9px; height: 13px; border-radius: 0; background: var(--accent); border: 1px solid var(--ink); cursor: pointer; }
+  .controls .seg button { padding: 6px 10px; }
+  .footer { position: fixed; right: 22px; top: 88px; z-index: 2; text-align: right; font: 500 10.5px/1.6 var(--mono); letter-spacing: .06em; color: var(--muted); pointer-events: none; text-shadow: 0 1px 8px rgba(0, 0, 0, .85); }
+  .footer b { color: var(--ink); font-weight: 700; }
+  .banner { position: fixed; z-index: 5; left: 50%; top: 22px; transform: translateX(-50%); max-width: min(720px, 92vw); background: #1e0308; border: 1px solid var(--accent); color: var(--ink);
+            border-radius: 0; padding: 10px 14px; font: 500 12px/1.45 var(--mono); backdrop-filter: blur(12px); display: none; white-space: pre-wrap; }
   .banner.show { display: block; }
-  .hint { font: 500 11px/1.4 var(--mono); color: var(--muted); }
-  .small { font: 500 10.5px/1.45 var(--mono); color: var(--muted); }
-  #diag.bad { color: #ffb4c0; }
+  .hint { font: 500 10.5px/1.5 var(--mono); color: var(--muted); }
+  .small { font: 500 10px/1.45 var(--mono); letter-spacing: .03em; color: var(--muted); }
+  #diag.bad { color: var(--ember); }
   @media (max-width: 1000px) {
-    .footer { top: 134px; }
+    .footer { top: 140px; }
   }
   @media (max-width: 860px) {
     .footer { display: none; }
@@ -81,19 +106,21 @@
            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     canvas#stage { position: relative; inset: auto; width: 100%; height: auto; aspect-ratio: 16 / 10; flex: none; order: 1; }
     .hud { position: static; }
-    .top { order: 2; flex-direction: column; align-items: stretch; padding: 12px 12px 0; gap: 8px; pointer-events: auto; }
-    .brand b { font-size: 13px; }
+    .hud.top::before, .hud.bottom::before { display: none; }
+    .top { order: 2; flex-direction: column; align-items: stretch; padding: 12px 12px 0; gap: 10px; pointer-events: auto; }
+    .brand b { font-size: 28px; }
+    .drop { width: 11px; height: 11px; }
     #about { max-width: none; }
-    .sources { flex-wrap: wrap; justify-content: flex-start; gap: 6px; pointer-events: auto; }
+    .sources { flex-wrap: wrap; justify-content: flex-start; gap: 8px 14px; pointer-events: auto; align-items: flex-end; }
     .sources .seg { justify-content: flex-start; flex-wrap: wrap; }
     .bottom { order: 3; flex-direction: column; align-items: stretch; padding: 12px 12px 20px; gap: 10px; pointer-events: auto; }
-    .panel { width: 100%; border-radius: 14px; padding: 12px 14px; }
+    .panel { width: 100%; padding: 12px 14px; }
     .controls, .meters { width: 100%; }
     .controls .line { flex-wrap: wrap; gap: 8px; }
-    input[type="range"] { flex: 1; width: auto; min-width: 120px; height: 28px; background: transparent; }
-    input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 99px; background: rgba(255,255,255,0.18); }
-    input[type="range"]::-webkit-slider-thumb { margin-top: -8px; width: 22px; height: 22px; }
-    .seg button { padding: 9px 13px; min-height: 40px; font-size: 13px; }
+    input[type="range"] { flex: 1; width: auto; min-width: 120px; height: 30px; }
+    input[type="range"]::-webkit-slider-runnable-track { height: 3px; }
+    input[type="range"]::-webkit-slider-thumb { width: 20px; height: 22px; margin-top: -9px; }
+    .seg button { padding: 9px 12px; min-height: 40px; font-size: 11.5px; }
     .footer, .hint { display: none; }
     .banner { top: calc(8px + env(safe-area-inset-top)); font-size: 12px; }
   }
@@ -104,7 +131,8 @@
     .bottom { padding: 10px 14px; }
     .panel { padding: 10px 12px; }
     .meters { gap: 4px 10px; }
-    .meters label, .meters .num { font-size: 10.5px; }
+    .meters label, .meters .num { font-size: 10px; }
+    .brand b { font-size: 26px; }
   }
   @media (pointer: coarse) {
     .seg button { min-height: 40px; }
@@ -112,12 +140,13 @@
 </style>
 </head>
 <body>
-<canvas id="stage" aria-label="Rendu audio-réactif WebGPU"></canvas>
+<canvas id="stage" aria-label="Rendu audio-réactif WebGPU — Inkdrop (Blood)"></canvas>
 
 <div class="hud top">
   <div class="brand">
-    <b><i>◉</i> Démo · <span id="sceneCount">7</span> scènes</b>
-    <span id="about">Blood wasm (spectre) + tempo → WebGPU / WGSL</span>
+    <div class="mark"><i class="drop" aria-hidden="true"></i><b>Blood</b><em class="chip">Inkdrop</em><em class="chip ghost">v2</em></div>
+    <span id="about">Blood wasm + tempo → WebGPU / WGSL</span>
+    <span class="sub">spectre wasm → wgsl · tempo tracker · <span id="sceneCount">1</span> scène</span>
   </div>
   <div class="sources">
     <div class="seg" id="scenes" role="group" aria-label="Scène"></div>
@@ -140,11 +169,11 @@
 
 <div class="hud bottom">
   <section class="panel" aria-label="Audio features">
-    <h2>Features · Blood wasm + tempo</h2>
+    <h2>Features · blood wasm + tempo</h2>
     <div class="meters" id="meters"></div>
   </section>
   <section class="panel controls" aria-label="Shader controls">
-    <h2 id="sceneTitle">Scène · uniform 112 o</h2>
+    <h2 id="sceneTitle">Inkdrop · uniform 112 o</h2>
     <div class="line">
       <label>morceau</label>
       <div class="seg" id="songs" role="group" aria-label="Morceau (preset)"></div>
@@ -152,14 +181,14 @@
     <div class="line">
       <label>mode</label>
       <div class="seg" id="modes" role="group" aria-label="Mode">
-        <button data-mode="0" aria-pressed="true">rings</button>
-        <button data-mode="1" aria-pressed="false">strands</button>
-        <button data-mode="2" aria-pressed="false">vortex</button>
+        <button data-mode="0" aria-pressed="true">drop</button>
+        <button data-mode="1" aria-pressed="false">storm</button>
+        <button data-mode="2" aria-pressed="false">fracture</button>
       </div>
     </div>
     <div class="line"><label for="gain">gain</label><input id="gain" type="range" min="0" max="2" step="0.01" value="1"></div>
     <div class="line"><label for="warp">warp</label><input id="warp" type="range" min="0.2" max="2.5" step="0.01" value="1"></div>
-    <div class="hint">Toutes les scènes partagent le même contrat d'uniform (112 o) : 10 f32 audio en tête (7 du wasm Blood, 3 du tempo tracker), puis gain, mode, warp et 3 couleurs. Changer de scène ne coupe pas l'audio.</div>
+    <div class="hint">Goutte d'encre tramée (SDF + bayer8/ign) sur papier #0a0a0a, palette Blood #dc1f3a · #f4ede4 : un front d'onde par beat qui se casse en stipple, halo tramé jamais posé sur la silhouette. Modes : drop · storm · fracture.</div>
     <div class="small" id="diag">audio : —</div>
   </section>
 </div>

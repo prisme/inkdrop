@@ -4,7 +4,7 @@
     "label": "Dustempo",
     "title": "Cycle of Sound — Dustempo (extrait)",
     "bpm": 120,
-    "scene": "tunnel",
+    "scene": "inkdrop",
     "mode": 0,
     "secs": 45,
     "file": "songs/dustempo.m4a"
@@ -14,8 +14,8 @@
     "label": "ALYOTIS remix",
     "title": "Dustempo — ALYOTIS remix (extrait)",
     "bpm": 120,
-    "scene": "rotozoom",
-    "mode": 0,
+    "scene": "inkdrop",
+    "mode": 1,
     "secs": 45,
     "file": "songs/alyotis.m4a"
   },
@@ -24,7 +24,7 @@
     "label": "ATUM remix",
     "title": "Dustempo — ATUM remix (extrait)",
     "bpm": 120,
-    "scene": "copper_bars",
+    "scene": "inkdrop",
     "mode": 2,
     "secs": 45,
     "file": "songs/atum.m4a"

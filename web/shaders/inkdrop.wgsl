@@ -241,8 +241,8 @@ fn sd_round_box(p: vec2f, b: vec2f, r: f32) -> f32 {
   let q = abs(p) - b + r;
   return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
-// @shader name("Magnetosphere") tags(hodgin, particles, additive, animated)
-// @about("Homage to Robert Hodgin's Magnetosphere (the 2007 iTunes visualizer): five charges pull and push a field of glowing particles, each one listening to its own band of the spectrum.")
+// @shader name("Inkdrop") tags(blood, ink, halftone, animated)
+// @about("Le finale encre-sur-papier de BLOOD : une goutte pourpre tramée en points, un front d'onde par beat qui se casse en stipple. #0a0a0a · #dc1f3a · #f4ede4")
 struct Params {
   // @folder("Audio")
   // @monitor label("Level")
@@ -265,74 +265,126 @@ struct Params {
   phase: f32,
   // @monitor label("Bar")
   bar: f32,
-  // @folder("Magnetosphere")
+  // @folder("Ink")
   // @range(0, 2) step(0.01) default(1) label("Gain")
   gain: f32,
-  // @enum(swarm, filaments, bloom) default(swarm)
+  // @enum(drop, storm, fracture) default(drop)
   mode: u32,
   // @range(0.2, 2.5) step(0.01) default(1) label("Warp")
   warp: f32,
-  // @color default(#ff7a3a) label("Hot")
+  // @color default(#dc1f3a) label("Red")
   hot: vec3f,
-  // @color default(#4dffc3) label("Cold")
+  // @color default(#f4ede4) label("Bone")
   cold: vec3f,
-  // @color default(#04060c) label("Abyss")
+  // @color default(#0a0a0a) label("Paper")
   abyss: vec3f,
 }
 
-// Charge k (0..4) position at time tt in the rotated frame. Charges 0, 2, 4 attract (+),
-// charges 1, 3 repel (-). r scales the orbits (the Warp control).
-fn chpos(k: f32, tt: f32, rot: f32, r: f32) -> vec2f {
-  if k == 0.0 { return vec2f(sin(tt * 0.62 + rot + 0.30), cos(tt * 0.48 + rot + 1.10)) * 0.30 * r; }
-  if k == 1.0 { return vec2f(sin(tt * 0.41 + rot + 2.40), cos(tt * 0.57 + rot + 0.20)) * 0.38 * r; }
-  if k == 2.0 { return vec2f(sin(tt * 0.83 + rot + 4.00), cos(tt * 0.71 + rot + 2.90)) * 0.24 * r; }
-  if k == 3.0 { return vec2f(sin(tt * 0.35 + rot + 1.20), cos(tt * 0.33 + rot + 4.40)) * 0.42 * r; }
-  return vec2f(sin(tt * 1.10 + rot + 5.10), cos(tt * 0.95 + rot + 3.70)) * 0.18 * r;
+// Ink or no ink: coverage against a dither threshold (0..1). Hard dots, no smooth glow.
+fn ink(cov: f32, th: f32) -> f32 {
+  return step(th, cov);
 }
 
-// Displacement field: radial pull plus tangential swirl around each charge. Strengths follow
-// the bands (bass -> attractors, treble -> repulsors, mid -> the middle pair) and the beat pulse.
-fn flow_at(p: vec2f, tt: f32, rot: f32, warp: f32, bass: f32, mid: f32, treb: f32, pulse: f32, lock: f32) -> vec2f {
-  let R = 0.55 + 0.45 * warp;
-  let s1 = 0.55 + 0.75 * bass + 0.25 * pulse * lock;
-  let s2 = 0.45 + 0.65 * treb + 0.25 * pulse * lock;
-  let s3 = 0.40 + 0.55 * mid;
-  let s4 = 0.35 + 0.45 * bass;
-  let s5 = 0.30 + 0.45 * treb;
-  var f = vec2f(0.0);
-  let c1 = chpos(0.0, tt, rot, R);
-  let d1 = p - c1;
-  let g1 = exp(-dot(d1, d1) * 9.0);
-  f += (d1 * 0.22 + vec2f(-d1.y, d1.x) * 0.32) * (s1 * g1);
-  let c2 = chpos(1.0, tt, rot, R);
-  let d2 = p - c2;
-  let g2 = exp(-dot(d2, d2) * 7.0);
-  f -= (d2 * 0.24 + vec2f(-d2.y, d2.x) * 0.26) * (s2 * g2);
-  let c3 = chpos(2.0, tt, rot, R);
-  let d3 = p - c3;
-  let g3 = exp(-dot(d3, d3) * 12.0);
-  f += (d3 * 0.20 - vec2f(-d3.y, d3.x) * 0.28) * (s3 * g3);
-  let c4 = chpos(3.0, tt, rot, R);
-  let d4 = p - c4;
-  let g4 = exp(-dot(d4, d4) * 6.0);
-  f -= (d4 * 0.22 - vec2f(-d4.y, d4.x) * 0.24) * (s4 * g4);
-  let c5 = chpos(4.0, tt, rot, R);
-  let d5 = p - c5;
-  let g5 = exp(-dot(d5, d5) * 14.0);
-  f += (d5 * 0.24 + vec2f(-d5.y, d5.x) * 0.32) * (s5 * g5);
-  return f;
+// Lay one ink over the accumulated print.
+fn lay(a: vec3f, col: vec3f, k: f32) -> vec3f {
+  return mix(a, col, clamp(k, 0.0, 1.0));
+}
+
+// The drop's silhouette: a bulb (radius r1 at the origin) and a tip (radius r2 at y = h),
+// joined by their tangents. Same construction as the Requiem finale's sdDrop.
+fn sd_drop(q: vec2f, r1: f32, r2: f32, h: f32) -> f32 {
+  let px = abs(q.x);
+  let py = q.y;
+  let b = (r1 - r2) / h;
+  let a = sqrt(max(1.0 - b * b, 0.0));
+  let k = px * (-b) + py * a;
+  if (k < 0.0) {
+    return length(vec2f(px, py)) - r1;
+  }
+  if (k > a * h) {
+    return length(vec2f(px, py - h)) - r2;
+  }
+  return px * a + py * b - r1;
+}
+
+// Mode storm: a field of halftone globes (shaded spheres printed in dots), each globe listening
+// to the band matching its column (bass left, treble right). Returns (wine, red, bone) coverage.
+fn storm_cov(rel: vec2f, tt: f32, bass: f32, mid: f32, treb: f32, pulse: f32, lock: f32, bar: f32) -> vec3f {
+  var cw = 0.0;
+  var cr = 0.0;
+  var cb = 0.0;
+  let gs = 7.0;
+  let gq = rot2(rel, bar * TAU) * gs;
+  let base = floor(gq);
+  let L = normalize(vec3f(-0.38, 0.55, 0.74));
+  for (var j: i32 = -1; j <= 1; j += 1) { if (shaderIterationBudget >= 256u) { break; } shaderIterationBudget++; 
+    for (var i: i32 = -1; i <= 1; i += 1) { if (shaderIterationBudget >= 256u) { break; } shaderIterationBudget++; 
+      let ci = base + vec2f(f32(i), f32(j));
+      let hh = hash22(ci + 3.7);
+      let hr = hash12(ci * 2.3 + 11.0);
+      let u = clamp(0.5 + ci.x / (gs * 1.6), 0.0, 1.0);
+      let e1 = exp(-pow((u - 0.20) * 3.4, 2.0));
+      let e2 = exp(-pow((u - 0.52) * 3.0, 2.0));
+      let e3 = exp(-pow((u - 0.84) * 3.6, 2.0));
+      let e = bass * e1 + mid * e2 + treb * e3;
+      let keep = step(0.22, hr);
+      let cpos = (ci + 0.5 + (hh - 0.5) * 0.55 + vec2f(sin(tt * (0.4 + hr * 0.7) + hr * 20.0), cos(tt * (0.35 + hh.x * 0.6) + hr * 13.0)) * 0.18) / gs;
+      let dv = rot2(rel, bar * TAU) - cpos;
+      let rad = 0.027 + 0.022 * e + 0.018 * pulse * lock + 0.010 * hr;
+      let z2 = 1.0 - dot(dv, dv) / (rad * rad);
+      let inside = step(0.0, z2);
+      let z = sqrt(max(z2, 0.0));
+      let lit = clamp(dot(vec3f(dv / rad, z), L), 0.0, 1.0);
+      let cov = smoothstep(0.05, 0.75, lit) * keep * inside * (0.30 + 0.62 * e + 0.20 * pulse * lock);
+      cw = max(cw, inside * keep * (1.0 - lit) * 0.42 * (0.30 + 0.60 * e));
+      cr = max(cr, cov);
+      cb = max(cb, inside * keep * pow(lit, 9.0) * (0.55 + 0.75 * e));
+    }
+  }
+  return vec3f(cw, cr, cb);
+}
+
+// Mode fracture: cracks in the log-polar plane around the drop, running outward with the beat,
+// broken into stipple, white-hot at the tip. Returns (wine, red, bone) coverage.
+fn fracture_cov(rel: vec2f, tt: f32, phase: f32, pulse: f32, lock: f32, treb: f32, heat: f32, bar: f32) -> vec3f {
+  let r = length(rel) + 0.0001;
+  let ang = atan2(rel.y, rel.x);
+  let n = 24.0;
+  let u = (ang / TAU + 0.5) * n + bar * 7.0;
+  let v = log(r + 0.04) * 4.2 + tt * 0.30;
+  let fu = abs(fract(u) - 0.5);
+  let fv = abs(fract(v) - 0.5);
+  let lu = 1.0 - smoothstep(0.0, 0.07, 0.5 - fu);
+  let lv = 1.0 - smoothstep(0.0, 0.07, 0.5 - fv);
+  let line = max(lu, lv);
+  let lead = 0.20 + 0.55 * phase * (0.75 + 0.45 * heat);
+  let reach = step(r, lead);
+  let tip = smoothstep(lead - 0.09, lead, r) * reach;
+  let lit = exp(-r * 3.2) * (0.5 + 0.5 * heat);
+  let cell = floor(vec2f(u, v));
+  let gap = step(0.20, hash12(cell + 1.3));
+  let crack = line * reach * gap * smoothstep(0.0, 0.05, r) * smoothstep(0.02, 0.07, r);
+  let cw = crack * 0.90;
+  let cr = crack * (0.35 + 0.80 * lit + 0.55 * tip);
+  let cb = crack * max(tip * (0.30 + 0.70 * pulse * lock), exp(-r * 5.0) * heat * 0.8 + 0.25 * treb * tip);
+  return vec3f(cw, cr, cb);
 }
 
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let t = frame.time;
-  let p = aspect_uv(px);
-  let hotc = srgb_to_linear(params.hot);
-  let coldc = srgb_to_linear(params.cold);
-  let darkc = srgb_to_linear(params.abyss);
+  let res = frame.resolution;
+  let mn = min(res.x, res.y);
+  // Chunky print cell (2 CSS px): every pixel is a dot of the halftone screen.
+  let cell = max(floor(2.0 * frame.dpr), 1.0);
+  let grid = floor(px / cell);
+  let center = (grid + 0.5) * cell;
+  let p = vec2f((center.x - 0.5 * res.x) / mn, (0.5 * res.y - center.y) / mn);
+  let by = bayer8(grid);
+  let ig = ign(center + 0.37);
+
   let bass = clamp(params.bass, 0.0, 1.0);
   let mid = clamp(params.mid, 0.0, 1.0);
   let treb = clamp(params.treble, 0.0, 1.0);
-  let beat = clamp(params.beat, 0.0, 1.0);
   let level = clamp(params.level, 0.0, 1.0);
   let tempo = clamp(params.tempo, 0.0, 1.0);
   let phase = clamp(params.phase, 0.0, 1.0);
@@ -340,88 +392,70 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let lock = smoothstep(0.0, 0.06, tempo);
   let drive = 1.0 + (tempo - 0.5) * 0.9 * lock;
   let pulse = pow(0.5 + 0.5 * cos(phase * TAU), 4.0);
+  let energy = 0.30 * bass + 0.34 * mid + 0.20 * treb + 0.16 * level;
   let tt = t * drive;
-  let rot = bar * TAU;
-  let R = 0.55 + 0.45 * params.warp;
-  // Displacement field here; the particle lattice is sampled in the warped space q = p + flow.
-  let flow = flow_at(p, tt, rot, params.warp, bass, mid, treb, pulse, lock);
-  let q = p + flow;
-  // Screen density of the lattice = det(J) = 1 + div(flow): swarms light up where the field
-  // gathers the particles (attractors), voids darken around the repulsors (finite differences).
-  let e = 0.03;
-  let dxp = flow_at(p + vec2f(e, 0.0), tt, rot, params.warp, bass, mid, treb, pulse, lock).x;
-  let dxm = flow_at(p - vec2f(e, 0.0), tt, rot, params.warp, bass, mid, treb, pulse, lock).x;
-  let dyp = flow_at(p + vec2f(0.0, e), tt, rot, params.warp, bass, mid, treb, pulse, lock).y;
-  let dym = flow_at(p - vec2f(0.0, e), tt, rot, params.warp, bass, mid, treb, pulse, lock).y;
-  let gather = clamp(1.0 + (dxp - dxm + dyp - dym) / (2.0 * e) * 0.55, 0.40, 2.60);
-  let gs = select(select(30.0, 24.0, params.mode == 1u), 9.0, params.mode == 2u);
-  let gw = q * gs;
-  let cell = floor(gw);
-  let fdir = flow / (length(flow) + 1e-4);
-  let sz = select(select(0.32, 0.22, params.mode == 1u), 0.30, params.mode == 2u);
-  let gsc = select(select(1.0, 0.95, params.mode == 1u), 0.72, params.mode == 2u);
-  var col = vec3f(0.0);
-  for (var j: i32 = -1; j <= 1; j += 1) { if (shaderIterationBudget >= 256u) { break; } shaderIterationBudget++; 
-    for (var i: i32 = -1; i <= 1; i += 1) { if (shaderIterationBudget >= 256u) { break; } shaderIterationBudget++; 
-      let gi = cell + vec2f(f32(i), f32(j));
-      let h = hash22(gi + 5.17);
-      let hr = hash12(gi * 1.71 + 9.3);
-      // Each particle listens to its own slice of the spectrum: bass on the left, treble right.
-      let u = clamp(0.5 + gi.x / (gs * 1.6), 0.0, 1.0);
-      let e1 = exp(-pow((u - 0.20) * 3.4, 2.0));
-      let e2 = exp(-pow((u - 0.52) * 3.0, 2.0));
-      let e3 = exp(-pow((u - 0.84) * 3.6, 2.0));
-      let e = bass * e1 + mid * e2 + treb * e3;
-      let wmix = clamp((e2 * 0.55 + e3) / max(e1 + e2 + e3, 0.001), 0.0, 1.0);
-      let pc = mix(coldc, hotc, wmix);
-      // Restless rest position inside the cell, then the field decides where the particle shows.
-      // Size, brightness and presence vary per particle (hash), which breaks the lattice look.
-      let home = gi + 0.5 + (h - 0.5) * 0.9 + vec2f(sin(tt * (0.5 + hr * 0.9) + hr * 30.0), cos(tt * (0.45 + h.y * 8.0) + hr * 17.0)) * 0.20;
-      let dv = gw - home;
-      let szp = sz * (0.55 + 0.95 * hr);
-      let g0 = exp(-dot(dv, dv) / (szp * szp));
-      // filaments: stretch the dot along the field direction (anisotropic gaussian)
-      let par = dot(dv, fdir);
-      let perp = dot(dv, vec2f(-fdir.y, fdir.x));
-      let g1 = exp(-(par * par) / 1.44 - (perp * perp) / 0.05);
-      let gg = select(select(g0, g1, params.mode == 1u), g0, params.mode == 2u);
-      let br = (0.14 + 1.65 * e) * (0.72 + 0.45 * beat) * gsc * gather * step(0.28, hr) * (0.55 + 0.95 * h.x);
-      // additive blending: coloured body + white-hot core
-      col += pc * gg * br + vec3f(1.0) * gg * gg * br * 0.55;
-    }
-  }
-  // The five charges: white-hot cores with coloured halos (big additive orbs in bloom mode).
-  let big = params.mode == 2u;
-  let cs = select(0.013, 0.075, big);
-  let hk = select(26.0, 6.5, big);
-  let amp = select(1.0, 0.52, big) * (0.72 + 0.55 * pulse * lock);
-  let c1 = chpos(0.0, tt, rot, R);
-  let d1 = p - c1;
-  let x1 = exp(-dot(d1, d1) / (cs * cs));
-  col += coldc * (x1 * 1.5 + exp(-length(d1) * hk) * 0.25) * amp + vec3f(1.0) * x1 * x1 * 0.85 * amp;
-  let c2 = chpos(1.0, tt, rot, R);
-  let d2 = p - c2;
-  let x2 = exp(-dot(d2, d2) / (cs * cs));
-  col += hotc * (x2 * 1.5 + exp(-length(d2) * hk) * 0.25) * amp + vec3f(1.0) * x2 * x2 * 0.85 * amp;
-  let c3 = chpos(2.0, tt, rot, R);
-  let d3 = p - c3;
-  let x3 = exp(-dot(d3, d3) / (cs * cs));
-  col += coldc * (x3 * 1.5 + exp(-length(d3) * hk) * 0.25) * amp + vec3f(1.0) * x3 * x3 * 0.85 * amp;
-  let c4 = chpos(3.0, tt, rot, R);
-  let d4 = p - c4;
-  let x4 = exp(-dot(d4, d4) / (cs * cs));
-  col += hotc * (x4 * 1.5 + exp(-length(d4) * hk) * 0.25) * amp + vec3f(1.0) * x4 * x4 * 0.85 * amp;
-  let c5 = chpos(4.0, tt, rot, R);
-  let d5 = p - c5;
-  let x5 = exp(-dot(d5, d5) / (cs * cs));
-  col += coldc * (x5 * 1.5 + exp(-length(d5) * hk) * 0.25) * amp + vec3f(1.0) * x5 * x5 * 0.85 * amp;
-  // Background, vignette, tonemap, grain.
-  let r0 = length(p);
-  let bg = darkc * (0.55 + 0.45 * exp(-r0 * 1.7));
-  let outv = (bg + col * params.gain) * (1.0 - 0.30 * smoothstep(0.45, 0.90, r0));
-  let m = outv / (1.0 + outv * 0.55);
-  let outc = linear_to_srgb(clamp(m, vec3f(0.0), vec3f(1.0)));
-  return vec4f(clamp(outc + vec3f(grain(px, 0.008)), vec3f(0.0), vec3f(1.0)), 1.0);
+
+  // Inks, laid as flat sRGB values like the Requiem finale (no tonemap, no smooth gradients).
+  let bg = params.abyss;
+  let red = params.hot;
+  let bone = params.cold;
+  let ember = mix(red, vec3f(1.0, 0.80, 0.55), 0.42);
+  let wine = mix(bg, red, 0.42);
+  let wineD = mix(bg, red, 0.16);
+
+  // The drop stays upright (a slow sway), the plate around it turns one cell a bar.
+  let rel = rot2(p - vec2f(0.0, -0.03), 0.10 * sin(bar * TAU));
+  let r = length(rel) + 0.0001;
+
+  // The drop: bulb + tip, throbbing with the beat and the bass.
+  let throb = 1.0 + 0.22 * pulse * lock + 0.10 * bass;
+  let r1 = (0.070 + 0.030 * bass) * throb;
+  let hgt = (0.24 + 0.06 * bass) * throb;
+  let sd = sd_drop(rel, r1, 0.013, hgt);
+  let aa = 1.5 * cell / mn;
+  let body = 1.0 - smoothstep(-aa, aa, sd);
+  let heat = clamp(0.14 + 0.75 * energy + 0.25 * pulse * lock, 0.0, 1.0);
+  let hcol = mix(red, ember, clamp(heat * 0.85, 0.0, 1.0));
+
+  var col = bg;
+
+  // ---- mode coverage (before the drop, so the drop is printed over it)
+  // drop mode: one razor wavefront per beat (radius from phase) + ember motes
+  let angr = atan2(rel.y, rel.x);
+  let rs = 0.085 + 0.50 * phase;
+  let rl = abs(max(sd, 0.0) - rs);
+  let seg = 0.55 + 0.45 * sin(angr * 7.0 + phase * 9.0 + tt * 0.6 + bar * TAU + sin(angr * 3.0 + rs * 30.0));
+  let fade = 1.0 - phase;
+  let ring = (1.0 - smoothstep(0.0015, 0.0075, rl)) * (0.35 + 0.65 * fade) * seg * step(0.0, sd);
+  let hc = hash12(grid + vec2f(floor(tt * 2.0) + floor(bar * 3.0), 17.0));
+  let band = smoothstep(0.06, 0.14, sd) * (1.0 - smoothstep(0.42, 0.58, sd));
+  let mote = step(0.9972 - 0.008 * treb, hc) * band * (0.40 + 0.60 * sin(tt * 5.0 + hc * 40.0)) * (0.35 + 0.65 * treb);
+  let dc = vec3f(ring * 0.55 + mote * 0.25, ring * (0.50 + 0.40 * heat) + mote * 0.35, ring * ring * fade * fade * (0.25 + 0.9 * heat + 0.6 * treb));
+  let sc = storm_cov(rel, tt, bass, mid, treb, pulse, lock, bar);
+  let fc = fracture_cov(rel, tt, phase, pulse, lock, treb, heat, bar);
+  let cov = select(select(dc, sc, params.mode == 1u), fc, params.mode == 2u);
+  col = lay(col, wineD, ink(cov.x * 0.5, by));
+  col = lay(col, wine, ink(cov.x, ig));
+  col = lay(col, red, ink(cov.y, by));
+  col = lay(col, bone, ink(cov.z, ig));
+
+  // ---- halo + corona, never over the silhouette (stippled, they thicken on the beat)
+  let breath = 0.12 + 0.55 * pulse * lock + 0.35 * energy;
+  let halo = exp(-max(sd, 0.0) / (0.018 + 0.030 * pulse * lock + 0.020 * energy)) * breath * smoothstep(0.0, 0.010, sd);
+  let cor = exp(-max(sd - 0.004, 0.0) / (0.008 + 0.020 * heat + 0.020 * pulse * lock)) * smoothstep(0.002, 0.010, sd);
+  col = lay(col, wine, ink(halo * 0.9 + cor * 0.9, by));
+  col = lay(col, red, ink(halo * (0.30 + 0.55 * heat) + cor * (0.35 + 0.50 * heat), ig));
+  col = lay(col, bone, ink(halo * halo * (0.25 + 0.90 * pulse * lock) + cor * cor * (0.20 + 0.9 * treb), by));
+
+  // ---- the drop itself: hard ink in its heat colour, white-hot stipple inside the bulb
+  col = lay(col, hcol, body);
+  let hl = smoothstep(r1 * 0.62, 0.0, length(rel - vec2f(-r1 * 0.36, -r1 * 0.28)));
+  col = lay(col, bone, ink(hl * (0.35 + 0.65 * heat + 0.40 * pulse * lock), by) * body);
+
+  // ---- paper: vignette + film grain, straight sRGB out
+  let vg = 1.0 - 0.45 * smoothstep(0.30, 0.85, length(p));
+  col = col * vg + vec3f(grain(px, 0.035));
+  return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)), 1.0);
 }
 
 // shader entry points: a fullscreen triangle, straight-alpha (shader_fs) and premultiplied
