@@ -284,6 +284,7 @@ let t0 = performance.now()
 let last = t0
 let fpsAcc = 0
 let fpsN = 0
+let fpsMin = Infinity // lowest instantaneous fps since the last HUD update
 let hudAt = 0
 let timerMode = false
 let lastTickAt = 0
@@ -444,9 +445,14 @@ function tick(now, viaTimer = false, reschedule = true, force = false) {
     status.frames++
     fpsAcc += dt
     fpsN++
+    const inst = 1 / Math.max(dt, 1e-3)
+    if (inst < fpsMin) fpsMin = inst
     if (now - hudAt > 120) {
       const fps = fpsN / Math.max(fpsAcc, 1e-3)
       status.fps = Math.round(fps * 10) / 10
+      status.fpsMin = Math.round(Math.min(fps, fpsMin === Infinity ? fps : fpsMin) * 10) / 10
+      status.frameMs = Math.round((1000 / Math.max(fps, 1)) * 10) / 10
+      fpsMin = Infinity
       if (fps < 27 && quality > 0.5) quality = Math.max(0.5, quality - 0.125)
       else if (fps > 52 && quality < 1) quality = Math.min(1, quality + 0.0625)
       status.quality = Math.round(quality * 100) / 100
@@ -468,19 +474,37 @@ function updateHud(fps, w, h) {
     el.fill.style.transform = `scaleX(${Math.max(0, Math.min(1, v)).toFixed(3)})`
     el.num.textContent = v.toFixed(2)
   }
-  $('#fps').textContent = fps.toFixed(0)
-  $('#bpm').textContent = tracker.locked ? `${tracker.bpm.toFixed(0)} bpm` : '— bpm'
+  // Stats card: fps (window average, frame time, window minimum), render, bpm, audio.
+  const frameMs = 1000 / Math.max(fps, 1)
+  const fpsMin = status.fpsMin ?? fps
+  $('#fps').textContent = fps.toFixed(1)
+  const fpsDetail = $('#fpsDetail')
+  if (fpsDetail) fpsDetail.textContent = `${frameMs.toFixed(1)} ms · min ${fpsMin.toFixed(0)}`
   $('#res').textContent = `${w}×${h}`
+  const rd = $('#renderDetail')
+  if (rd) rd.textContent = `q ${(status.quality ?? 1).toFixed(2)} · dpr ${(window.devicePixelRatio || 1).toFixed(1)}`
   $('#gpu').textContent = status.gpu || 'webgpu'
-  // Audio diagnostic (visible on phones too, where the footer is hidden).
+  $('#bpm').textContent = tracker.locked ? `${tracker.bpm.toFixed(0)} bpm` : '— bpm'
+  const bd = $('#bpmDetail')
+  if (bd) {
+    const conf = status.bpmConfidence != null ? (Math.round(status.bpmConfidence * 100) / 100).toFixed(2) : '—'
+    bd.textContent = tracker.locked
+      ? `exact ${typeof status.bpmExact === 'number' ? status.bpmExact.toFixed(1) : '—'} · conf ${conf} · ph ${tracker.phase.toFixed(2)} · bar ${tracker.bar.toFixed(2)}`
+      : status.bpmState || 'no lock'
+  }
+  // Audio diagnostic (audio card row, visible on phones too).
   const diag = $('#diag')
   if (diag) {
     const st = audio.ctx ? audio.ctx.state : 'off'
     const sr = status.audioSampleRate ? Math.round(status.audioSampleRate) + ' Hz' : '— Hz'
+    const base = status.baseLatency ? ` · base ${Math.round(status.baseLatency * 1000)} ms` : ''
+    const dec = typeof status.decodeMs === 'number' && status.decodeMs > 0 ? ` · decode ${status.decodeMs} ms` : ''
     const warn = audio.ctx && st !== 'running' ? ' · tap to resume' : ''
     const wk = status.workletError ? 'worklet failed (' + status.workletError.slice(0, 28) + ')' : 'worklet ' + audio.workletBlocks + ' blocks'
-    diag.textContent = `audio ${st} · ${sr} · ${wk}${warn}`
+    diag.textContent = `${st} · ${sr}${base}${warn}`
     diag.classList.toggle('bad', !!audio.ctx && st !== 'running')
+    const tap = $('#diagTap')
+    if (tap) tap.textContent = `${wk}${dec}`
   }
 }
 
@@ -1068,7 +1092,7 @@ status.songs = () => songs.list.map((preset) => preset.id)
 status.scenes = () => scenes.list.map((sc) => sc.id)
 status.setParam = setParam
 status.startFile = startFile
-status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, startedSources: startedSources, quality: status.quality, scenePaused: !!status.scenePaused, sceneHeld: !!status.sceneHeld, decodeMs: status.decodeMs, audioState: status.audioState, audioFocusPaused: !!status.audioFocusPaused, audioSampleRate: status.audioSampleRate, audioLatencyHint: status.audioLatencyHint, baseLatency: status.baseLatency, outputLatency: status.outputLatency, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
+status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, startedSources: startedSources, quality: status.quality, scenePaused: !!status.scenePaused, sceneHeld: !!status.sceneHeld, decodeMs: status.decodeMs, audioState: status.audioState, audioFocusPaused: !!status.audioFocusPaused, audioSampleRate: status.audioSampleRate, audioLatencyHint: status.audioLatencyHint, baseLatency: status.baseLatency, outputLatency: status.outputLatency, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, fpsMin: status.fpsMin, frameMs: status.frameMs, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
 // Manual frame pump: advances the loop synchronously (used by tests in headless browsers where
 // requestAnimationFrame and timers are throttled). Audio still arrives from the worklet in real time.
 status.pump = (frames = 30, dtMs = 16.7) => {

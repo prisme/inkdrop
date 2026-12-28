@@ -116,6 +116,13 @@ expose the state and `__ar.pump(n)` forces a frame even while paused. Verified: 
 suspended`, `audioFocusPaused true`, blocks 210→210, frames 132→132, banner empty; focus → running,
 blocks 259→320, frames 156→180, `song:muller` kept, `bpm 120`; hidden/visible same.
 
+**Stats card** (`section.stats#meta`): `fps` (window average, frame time, window minimum), `render`
+(resolution, adaptive quality, dpr, GPU), `bpm` (locked bpm + exact / conf / phase / bar), `audio`
+(context state, sample rate, base latency, “tap to resume” warning) and `tap` (worklet blocks, decode
+ms, or the worklet error). Top-right on desktop; in the flow under the wordmark on phones (visible on
+mobile now) — `docs/shot-stats.png`, `docs/shot-iphone-stats.png`. `snapshot()` adds `fps`, `fpsMin`,
+`frameMs`.
+
 **One source at a time (v2.8)**: every source request (track, Demo, Mic, File, Stop) bumps
 `sourceEpoch`; async flows capture it and abort after their awaits if a newer request superseded them
 (`if (epoch !== sourceEpoch) return`), the decode is de-duplicated per track (`songCache.pending`),
@@ -169,8 +176,8 @@ overflow).
   allocates **nothing per block** (two fixed Float32Arrays, structured-clone post — no GC on the
   audio thread). `?worklet=0` rules the tap out if a click remains; `snapshot()` exposes
   `audioLatencyHint`, `baseLatency`, `outputLatency`.
-- **phone diagnostic**: `#diag` — `audio running · 48000 Hz · worklet N blocks` (or
-  `audio suspended · … · tap to resume`, `worklet failed (…)`).
+- **phone diagnostic**: the Stats card (`#diag` + `#diagTap`) — `audio running · 48000 Hz · base 21 ms`
+  and `worklet N blocks · decode 37 ms` (or `suspended · … · tap to resume`, `worklet failed (…)`).
 - **GPU**: dpr capped at 2, 1600 px width, adaptive quality (fps < 27 → ×0.875, climbs back above
   52), resume on `device.lost`.
 - **Tested**: iPhone emulation 390×844 DPR 3 touch Safari-iOS UA (local Metal browser) — boot, play

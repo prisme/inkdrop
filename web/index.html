@@ -92,8 +92,17 @@
   input[type="range"]::-moz-range-track { height: 2px; background: var(--line); }
   input[type="range"]::-moz-range-thumb { width: 9px; height: 13px; border-radius: 0; background: var(--accent); border: 1px solid var(--ink); cursor: pointer; }
   .controls .seg button { padding: 6px 10px; }
-  .footer { position: fixed; right: 22px; top: 88px; z-index: 2; text-align: right; font: 500 10.5px/1.6 var(--mono); letter-spacing: .06em; color: var(--muted); pointer-events: none; text-shadow: 0 1px 8px rgba(0, 0, 0, .85); }
-  .footer b { color: var(--ink); font-weight: 700; }
+  /* Stats card (fps + audio): top-right on desktop, in the flow on phones. */
+  .stats { position: fixed; right: 22px; top: 88px; z-index: 2; width: max-content; max-width: min(420px, 70vw); display: flex; flex-direction: column; gap: 5px;
+           background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px 11px; pointer-events: none;
+           font: 500 10.5px/1.45 var(--mono); letter-spacing: .04em; color: var(--muted);
+           backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .stats h2 { margin: 0 0 4px; display: flex; align-items: center; gap: 8px; font: 500 10px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+  .stats h2::before { content: ""; width: 7px; height: 7px; background: var(--accent); display: inline-block; flex: none; }
+  .stats .row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; white-space: normal; }
+  .stats .k { flex: none; width: 44px; font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  .stats b { color: var(--ink); font-weight: 700; }
+  .stats .v { overflow-wrap: anywhere; }
   .banner { position: fixed; z-index: 5; left: 50%; top: 22px; transform: translateX(-50%); max-width: min(720px, 92vw); background: #1e0308; border: 1px solid var(--accent); color: var(--ink);
             border-radius: 0; padding: 10px 14px; font: 500 12px/1.45 var(--mono); backdrop-filter: blur(12px); display: none; white-space: pre-wrap; }
   .banner.show { display: block; }
@@ -111,10 +120,7 @@
   .small { font: 500 10px/1.45 var(--mono); letter-spacing: .03em; color: var(--muted); }
   #diag.bad { color: var(--ember); }
   @media (max-width: 1000px) {
-    .footer { top: 140px; }
-  }
-  @media (max-width: 860px) {
-    .footer { display: none; }
+    .stats { top: 132px; }
   }
   /* iPhone / narrow screens: the canvas sits on top, the HUD panels flow underneath and the page
      scrolls (overlays on a 390 px wide viewport are unusable). dvh + safe-area for the notch. */
@@ -139,13 +145,15 @@
     input[type="range"]::-webkit-slider-runnable-track { height: 3px; }
     input[type="range"]::-webkit-slider-thumb { width: 20px; height: 22px; margin-top: -9px; }
     .seg button { padding: 9px 12px; min-height: 40px; font-size: 11.5px; }
-    .footer, .hint { display: none; }
+    .hint { display: none; }
+    .stats { position: static; inset: auto; width: auto; max-width: none; margin: 10px 12px 0; order: 2; pointer-events: auto; }
+    .stats .row { flex-wrap: wrap; white-space: normal; }
     details.about summary { min-height: 34px; padding: 6px 0; }
     .banner { top: calc(8px + env(safe-area-inset-top)); font-size: 12px; }
   }
   /* phone landscape: keep the desktop overlays but give the canvas room */
   @media (max-height: 500px) and (orientation: landscape) {
-    .hint { display: none; }
+    .hint, .stats { display: none; }
     .top { padding: 10px 14px; }
     .bottom { padding: 10px 14px; }
     .panel { padding: 10px 12px; }
@@ -183,10 +191,14 @@
   </div>
 </div>
 
-<div class="footer" id="meta">
-  <div><b id="fps">—</b> fps · <span id="bpm">— bpm</span> · <span id="res">—</span></div>
-  <div id="gpu">webgpu…</div>
-</div>
+<section class="stats" id="meta" aria-label="Stats">
+  <h2>Stats</h2>
+  <div class="row"><span class="k">fps</span><b id="fps">—</b><span class="v" id="fpsDetail">— ms · min —</span></div>
+  <div class="row"><span class="k">render</span><span class="v" id="res">—</span><span class="v" id="renderDetail">q — · dpr —</span><span class="v" id="gpu">webgpu…</span></div>
+  <div class="row"><span class="k">bpm</span><b id="bpm">— bpm</b><span class="v" id="bpmDetail">no lock</span></div>
+  <div class="row"><span class="k">audio</span><span class="v" id="diag">audio: —</span></div>
+  <div class="row"><span class="k">tap</span><span class="v" id="diagTap">worklet — · decode —</span></div>
+</section>
 
 <div class="hud bottom">
   <section class="panel" aria-label="Audio features">
@@ -210,7 +222,6 @@
     <div class="line"><label for="gain">gain</label><input id="gain" type="range" min="0" max="2" step="0.01" value="1"></div>
     <div class="line"><label for="warp">warp</label><input id="warp" type="range" min="0.2" max="2.5" step="0.01" value="1"></div>
     <div class="hint">Halftone ink drop (SDF + bayer8/ign) on #0a0a0a paper, Blood palette #dc1f3a · #f4ede4: one wavefront per beat that breaks into stipple, halo never over the silhouette. Modes: drop · storm · fracture.</div>
-    <div class="small" id="diag">audio: —</div>
     <details class="about">
       <summary>About</summary>
       <p class="lead">A drop of blood-red ink hangs in the dark, swells with the low end of the music and throws a ring on every beat, printed dot by dot like a screen print.</p>
