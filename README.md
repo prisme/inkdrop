@@ -77,17 +77,19 @@ pick the mode: **Thomas Muller remix → storm** (first in the list, starts at 0
 
 ```
 mic / file / m4a preset ─► AudioContext ─┬─► bus ─► master (volume) ─► output                   (sound)
-                                         │      └─► AudioWorklet tap ─► ar.gen → dsp.wasm      (7 features)
-                                         └─► realtime-bpm-analyzer (worklet) → PLL tempo/phase/bar
+                                         │      └─► ScriptProcessorNode tap ─► ar.gen → dsp.wasm  (7 features)
+                                         └─► EnvelopeTempo (main thread): novelty → bpm + onsets → PLL
 dsp.wasm (Blood, spectre) ──ar_frame──► 10 monitors + params ──► 112 B uniform ──► WGSL (inkdrop) ─► WebGPU
 ```
 
 DSP unchanged since v1 (`src/dsp/analyzer.blood`: Hann FFT 2048, ring 4096, hop 1024, 3 bands
 30–220 / 220–1800 / 1.8–9 kHz, −60 dB floor, onset cooldown 130 ms, 7 features); `tempo/phase/bar`
-come from the `web/tempo.js` PLL fed by the vendored `realtime-bpm-analyzer` 6.3.1. Host:
-`web/index.html` (Blood HUD: drop wordmark + `BLOOD`, chips, red-underlined tabs, hatched bars,
-scrims), `web/app.js`, `web/tap-worklet.js`, `web/tempo.js`. `#diag` shows `audio running · 48000 Hz
-· worklet N blocks`; `window.__ar` exposes `snapshot()`, `playSong(id)`, `features`, `pump(n)`, etc.
+come from the `web/tempo.js` PLL fed by `EnvelopeTempo` (main-thread novelty autocorrelation over the
+tap blocks). The vendored `realtime-bpm-analyzer` 6.3.1 and `tap-worklet.js` stay only for
+`debug.html` (they are AudioWorklets — see the iOS notes below). Host: `web/index.html` (Blood HUD:
+drop wordmark + `BLOOD`, chips, red-underlined tabs, hatched bars, scrims), `web/app.js`,
+`web/tempo.js`. `#diag` shows `running · 48000 Hz · base 21 ms` and `#diagTap` `tap N blocks · decode
+N ms`; `window.__ar` exposes `snapshot()`, `playSong(id)`, `features`, `pump(n)`, etc.
 
 ## Getting started
 
@@ -150,15 +152,18 @@ overflow).
   `AudioContext.resume()` **synchronously in the gesture** before any `await` + a 1-sample silent
   buffer played in the gesture (classic unlock), auto-resume on `visibilitychange` / `pointerdown`,
   banner “Sound paused — tap to resume”.
-- **audio path decoupled from the worklet** (the “no sound on iOS” fix):
-  `sources → bus → master (volume) → destination` (audible) and
-  `bus → tap (AudioWorkletNode) → gain 0 → destination` (analysis only: wasm + tempo). The worklet
-  is **optional** (`addModule`/node failure → sound still works, features 0, `status.workletError`),
-  node options with a fallback, blocks posted as a *structured clone* without a transfer list, empty
-  `inputs` tolerated. Init is memoised and **never awaits `resume()`** (WebKit can leave the promise
-  pending — the #1 silence suspect). `?worklet=0` simulates a broken worklet: verified, the bus still
-  outputs 0.227 RMS with features at 0; worklet disconnected mid-playback: blocks frozen, bus still
-  0.15 RMS.
+- **no AudioWorklet at all (v2.14)** — the decisive fix: on the phone `?worklet=0` (no tap worklet,
+  no realtime-bpm-analyzer worklet) was the only clean configuration, so every worklet left the
+  graph. The analysis tap is now a **`ScriptProcessorNode`** (main thread, 2048-frame blocks): a
+  main-thread hitch can delay the features, **never the audible path** (`sources → bus → master →
+  destination`; the tap hangs off the bus into a gain-0 sink). Tempo comes from `EnvelopeTempo`
+  (`web/tempo.js`): 140 Hz low-pass, 512-sample sub-block energy, half-wave rectified novelty,
+  autocorrelation over lags 0.333–0.75 s, mild 120 BPM prior (so sparse sections do not lock on the
+  half-tempo peak), parabolic peak, stability gate (3 of 4 candidates within 1.5 BPM). Onsets above
+  `max(0.25, 6× running mean)` become PLL kicks. Verified: locks in ~8 s — dustempo 119.5, atum
+  120.5, muller 119.8 BPM; synthetic 120/124/90/150/132 all within ±0.5. `?worklet=0` still skips
+  the tap (no features/tempo). History: v1 decoupled the sound from the worklet (bus → master vs
+  bus → worklet → gain 0), v2.14 removed the worklet entirely.
 - **seamless preset loops (v2.12)**: the 30 s presets used to fade 0.35 s in and out, so every loop
   dropped to silence and came back ("chopped" every 30 s). `make_song_presets.py` now cuts **without
   any fade** and crossfades the *continuation* of the track (the audio past 30 s) into the head over
@@ -169,9 +174,8 @@ overflow).
 - **light on the phone (v2.5)**: presets cut to **30 s AAC 96 kbps** (~360 KB, ~5.8 MB PCM instead of
   8.6), **prefetched as raw bytes at boot**; decoded on demand while the render loop is **held**
   (`holdScene()` → `cancelTick()`, no GPU work while the decoder runs: it no longer competes with
-  WebGPU); `ensureAudio()` resolves as soon as the **audible bus** exists — the tap worklet and the
-  tempo analyzer attach in the background (`attachAnalysis()`), so a slow or broken worklet never
-  delays playback; the last decoded buffer is cached (LRU 1, phone memory); banner `Loading …` /
+  WebGPU); `ensureAudio()` resolves as soon as the **audible bus** exists — the analysis tap attaches
+  in the background (`attachAnalysis()`), so a slow or failed tap never delays playback; the last decoded buffer is cached (LRU 1, phone memory); banner `Loading …` /
   `Decoding …` while working; `ctx.resume()` is re-asserted right before `src.start()`;
   `__ar.decodeMs` reports the decode time (35–75 ms for a 30 s preset on this Mac). Verified:
   prefetch = 3 m4a at boot (356–365 KB); `holdScene()` → frames 50→50→50, `releaseScene()` → 72→92;
@@ -187,12 +191,13 @@ overflow).
 - **glitch-free on iOS (v2.6)**: buffer clipping on the phone was hardware underruns — the
   `interactive` latency hint asks for a tiny hardware buffer (Chrome: `baseLatency` 5.3 ms, 256
   frames). The context now uses **`latencyHint: 'playback'`** (`baseLatency` 21.3 ms, 1024 frames —
-  4× the margin; `?latency=interactive|balanced|playback` A/Bs on a phone) and the tap worklet
-  allocates **nothing per block** (two fixed Float32Arrays, structured-clone post — no GC on the
-  audio thread). `?worklet=0` rules the tap out if a click remains; `snapshot()` exposes
-  `audioLatencyHint`, `baseLatency`, `outputLatency`.
-- **phone diagnostic**: the Stats card (`#diag` + `#diagTap`) — `audio running · 48000 Hz · base 21 ms`
-  and `worklet N blocks · decode 37 ms` (or `suspended · … · tap to resume`, `worklet failed (…)`).
+  4× the margin; `?latency=interactive|balanced|playback` A/Bs on a phone); the tap was then an
+  AudioWorklet made zero-alloc per block, and is a ScriptProcessorNode since v2.14. `?worklet=0`
+  rules the tap out if a click remains; `snapshot()` exposes `audioLatencyHint`, `baseLatency`,
+  `outputLatency`.
+- **phone diagnostic**: the Stats card (`#diag` + `#diagTap`) — `running · 48000 Hz · base 21 ms`
+  and `tap N blocks · decode 37 ms` (or `suspended · … · tap to resume`, `tap failed (…)`).
+  For a systematic isolation there is **`/debug.html`** (see “Debugging the audio on a phone”).
 - **GPU**: dpr capped at 2, 1600 px width, adaptive quality (fps < 27 → ×0.875, climbs back above
   52), resume on `device.lost`.
 - **Tested**: iPhone emulation 390×844 DPR 3 touch Safari-iOS UA (local Metal browser) — boot, play
@@ -200,6 +205,32 @@ overflow).
   46.8 fps; tap Thomas Muller remix → `song:muller` / `storm`, `audio running`, 412 blocks, `bpm 120`
   (`docs/shot-iphone-play.png`, `shot-iphone.png`). **Not tested on a physical iPhone** (Xcode 27.1
   without a Simulator runtime here): to be confirmed on the device.
+
+## Debugging the audio on a phone
+
+**https://…workers.dev/debug.html** (also linked from the About block). It adds one layer at a time
+and measures the signal objectively (a probe worklet in series on the audible path):
+
+| # | test | what it isolates |
+| --- | --- | --- |
+| 1 | sine → speakers (raw) | device / context only |
+| 2 | sine through bus → master | the app's two gain nodes |
+| 3 | sine + tap worklet | our `ar-tap` AudioWorklet |
+| 4 | sine + tap + bpm analyzer | the realtime-bpm-analyzer AudioWorklet |
+| 5 | preset loop → speakers (raw) | m4a decode + `AudioBufferSourceNode` loop |
+| 6 | preset through bus → master | the audible graph |
+| 7 | preset + tap worklet | + `ar-tap` |
+| 8 | preset + tap + bpm analyzer | full audio chain minus wasm/WebGPU |
+
+Meters: ctx state, sample rate, base/output latency, **clock ratio** (Δ`currentTime`/Δwall, 1.000
+healthy, < 0.97 = the context is not rendering), **main-thread stall** (worst 50 ms-tick gap, warn
+> 100 ms), **probe: silence** (longest run of exact zeros in 250 ms, warn > 2 ms), **probe: max
+step** (biggest sample jump = click), **probe: peak**; latency hint selector (`playback` default,
+`balanced`, `interactive`), STOP, unlock. Then compare the real app: `/` · `/?worklet=0` ·
+`/?latency=interactive` with the Stats fold open. The first test that crackles names the culprit
+layer; the meters say whether it is the graph (silence/step), the context (clock) or the main
+thread (stall). Result on the phone: tests 3/4/7/8 (any AudioWorklet) crackle, `?worklet=0` is
+clean → v2.14 removed every worklet from the app.
 
 ## Live — Cloudflare Workers (static assets)
 
@@ -231,7 +262,8 @@ src/shaders/inkdrop.blood     the piece: INKDROP_WGSL (@shader, 16 params, 3 mod
 src/shaders/catalog.blood     count() = 1, id_at(0) = "inkdrop", source() = INKDROP_WGSL
 src/dsp/, src/tools/          DSP + tests (unchanged from v1)
 archive/shaders/              the 7 v1 scenes (no longer compiled) + archive/tracks-v1.md, preview-tracks/
-web/                          index.html (Blood HUD, English), app.js, tempo.js, tap-worklet.js, vendor/
+web/                          index.html (Blood HUD, English), debug.html + probe-worklet.js (audio debug),
+                              app.js, tempo.js, tap-worklet.js + vendor/ (debug.html only)
 web/shaders/inkdrop.{json,wgsl}, web/shaders/index.json    (* generated by ar.gen.main)
 web/songs/{dustempo,muller,atum}.m4a + index.json (scene inkdrop, modes 0/1/2)
 preview/contact-sheet.png     3-state sheet (silence | drop | rich)
@@ -253,3 +285,4 @@ One commit per step (`type: summary`), green tree before each commit (`./build.s
 - `@blood_lang`, `@kitlangton` on X (Blood demos)
 - vgpu (Vercel Labs) for headless GPU validation (Dawn/Metal)
 - realtime-bpm-analyzer 6.3.1 (Apache-2.0) — licence in `web/vendor/realtime-bpm-analyzer.LICENSE.md`
+  (used by `debug.html` only since v2.14)

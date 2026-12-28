@@ -4,21 +4,24 @@
 //   dsp.wasm     built from Blood: ar_new / ar_push / ar_frame / ar_free
 //
 // Each animation frame:
-//   1. AudioWorklet blocks (1024 f32) -> wasm memory -> ar_push
+//   1. ScriptProcessorNode blocks (2048 f32, main thread) -> wasm memory -> ar_push.
+//      No AudioWorkletNode anywhere: on iOS a worklet in the audible graph cracked the playback
+//      (?worklet=0 was clean); the SPN branch can drop analysis but never the sound.
 //   2. ar_frame(dt) -> 7 spectral features (Blood wasm); TempoTracker -> tempo/phase/bar
-//      (realtime-bpm-analyzer readings + kick events) -> 10 audio lanes -> Params uniform
+//      (EnvelopeTempo on the main thread: novelty autocorrelation -> bpm, onsets -> PLL kicks)
 //   3. binding 0 Frame (32 B) + binding 1 Params (112 B) -> fullscreen triangle
 //
 // `window.__ar` exposes live state for inspection and automation.
-import { createRealtimeBpmAnalyzer } from './vendor/realtime-bpm-analyzer.esm.js?v=2.7'
-import { TempoTracker } from './tempo.js'
+import { TempoTracker, EnvelopeTempo } from './tempo.js'
 
 const WASM_FEATURES = ['level', 'bass', 'mid', 'treble', 'beat', 'flux', 'centroid']
 const TRACK_FEATURES = ['tempo', 'phase', 'bar']
 const FEATURES = [...WASM_FEATURES, ...TRACK_FEATURES]
 const CHUNK = 1024
 const tracker = new TempoTracker()
+let tempoTap = null // EnvelopeTempo: main-thread tempo + onsets, created with the SPN tap
 let prevBeat = 0
+let lastTempoAt = 0
 
 // Bump on every deploy that changes assets: cache-busts the CDN/phone copies of manifests and
 // songs (the edge can hold a URL for a day, and a stale manifest pointed at removed files).
@@ -402,12 +405,25 @@ function tick(now, viaTimer = false, reschedule = true, force = false) {
           setParam(WASM_FEATURES[i], feats[i])
           status.features[WASM_FEATURES[i]] = Math.round(feats[i] * 1000) / 1000
         }
-        // Beat markers: the analyzer's own kick events when it sends them, else the wasm beat.
-        if (!audio.libraryKicks && feats[4] > 0.5 && prevBeat <= 0.5) tracker.kick(feats[4], audioNow)
-        prevBeat = feats[4]
+        prevBeat = feats[4] // kept for the snapshot/debug only (kicks now come from EnvelopeTempo)
       }
     }
+    if (tempoTap) {
+      for (const o of tempoTap.drainOnsets()) tracker.kick(o.s, o.t)
+    }
     tracker.advance(dt, audioNow)
+    // Tempo estimate on the main thread (novelty autocorrelation), ~1.3x/s.
+    if (tempoTap && now - lastTempoAt > 750) {
+      lastTempoAt = now
+      const e = tempoTap.estimate()
+      if (e) {
+        tracker.setBpm(e.bpm, Math.round(e.bpm))
+        status.bpm = Math.round(e.bpm)
+        status.bpmExact = e.bpm
+        status.bpmConfidence = e.confidence
+        status.bpmState = 'locked (envelope)'
+      } else if (!tracker.locked) status.bpmState = 'estimating'
+    }
     setParam('tempo', tracker.tempo)
     setParam('phase', tracker.phase)
     setParam('bar', tracker.bar)
@@ -502,7 +518,7 @@ function updateHud(fps, w, h) {
     const base = status.baseLatency ? ` · base ${Math.round(status.baseLatency * 1000)} ms` : ''
     const dec = typeof status.decodeMs === 'number' && status.decodeMs > 0 ? ` · decode ${status.decodeMs} ms` : ''
     const warn = audio.ctx && st !== 'running' ? ' · tap to resume' : ''
-    const wk = status.workletError ? 'worklet failed (' + status.workletError.slice(0, 28) + ')' : 'worklet ' + audio.workletBlocks + ' blocks'
+    const wk = status.workletError ? 'tap failed (' + status.workletError.slice(0, 28) + ')' : 'tap ' + audio.workletBlocks + ' blocks'
     diag.textContent = `${st} · ${sr}${base}${warn}`
     diag.classList.toggle('bad', !!audio.ctx && st !== 'running')
     const tap = $('#diagTap')
@@ -530,12 +546,12 @@ function pushChunk(chunk) {
   dsp.ar_push(handle, inPtr, chunk.length)
 }
 
-// Audio graph (kept deliberately boring so a Safari AudioWorklet hiccup cannot kill the sound):
+// Audio graph:
 //
 //     sources ──► bus ──► master (volume) ──────────────► destination      (audible path)
-//                    └──► tap (AudioWorkletNode) ──► sink0 ──► destination  (analysis path)
-//                          ├─ port.onmessage ──► wasm ar_push → 7 features
-//                          └─ realtime-bpm-analyzer input → tempo/phase/bar
+//                    └──► tap (ScriptProcessorNode) ──► sink0 ──► destination  (analysis path)
+//                          ├─ onaudioprocess ──► wasm ar_push → 7 features
+//                          └─ EnvelopeTempo (main thread): novelty autocorrelation → bpm, onsets → kicks
 //
 // iOS Safari rules respected here: the AudioContext is created, resumed AND fed a 1-sample buffer
 // synchronously inside the tap gesture (before any await), navigator.audioSession is 'playback'
@@ -612,61 +628,31 @@ function initAudioCore() {
   return Promise.resolve()
 }
 
-// Optional analysis chain: the AudioWorklet tap (wasm features) then the tempo analyzer. Failures
-// only cost the features/tempo (status.workletError), never the sound. `?worklet=0` skips it.
+// Analysis chain: a ScriptProcessorNode tap on the bus (main thread) feeding the wasm analyser.
+// Explicitly NO AudioWorkletNode: on iOS any worklet in the graph cracked the playback while
+// `?worklet=0` (no tap at all) was clean. With the SPN, a main-thread hitch can delay the
+// features (and the tempo estimate) but never touch the audible path. `?worklet=0` skips it.
 async function attachAnalysis(ctx) {
   if (new URLSearchParams(location.search).get('worklet') === '0') return
-  let tap = null
   try {
-    await ctx.audioWorklet.addModule('./tap-worklet.js?v=' + BUILD)
-    try {
-      tap = new AudioWorkletNode(ctx, 'ar-tap', {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [1],
-        channelCount: 1,
-        channelCountMode: 'explicit',
-      })
-    } catch (err) {
-      console.warn('AudioWorkletNode options refused, default node:', err)
-      tap = new AudioWorkletNode(ctx, 'ar-tap')
+    const spn = ctx.createScriptProcessor(2048, 1, 1)
+    tempoTap = new EnvelopeTempo(ctx.sampleRate)
+    status.tempoTap = tempoTap
+    spn.onaudioprocess = (ev) => {
+      const ch = ev.inputBuffer.getChannelData(0)
+      pushChunk(ch)
+      tempoTap.pushBlock(ch, ev.playbackTime || ctx.currentTime)
     }
+    const sink = ctx.createGain()
+    sink.gain.value = 0
+    audio.bus.connect(spn).connect(sink).connect(ctx.destination) // keeps the SPN pulled, silently
+    audio.spn = spn
+    audio.tap = null
+    status.workletBlocks = 0
+    status.bpmState = 'estimating'
   } catch (err) {
-    console.warn('AudioWorklet unavailable, analysis disabled:', err)
+    console.warn('analysis tap unavailable:', err)
     status.workletError = String(err?.message || err)
-    return
-  }
-  if (!audio.ctx) return
-  const sink = ctx.createGain()
-  sink.gain.value = 0
-  audio.bus.connect(tap).connect(sink).connect(ctx.destination) // keeps the worklet pulled, silently
-  tap.port.onmessage = (ev) => pushChunk(ev.data)
-  audio.tap = tap
-  // Tempo: realtime-bpm-analyzer listens to the same mono tap (analysis side only). Its `kick`
-  // events are beat markers on the AudioContext clock.
-  try {
-    const bpm = await createRealtimeBpmAnalyzer(ctx, { processorUrl: './vendor/realtime-bpm-processor.js?v=' + BUILD })
-    if (!audio.ctx) return
-    tap.connect(bpm.input)
-    bpm.on('reading', (r) => {
-      tracker.setBpm(r.bpmExact ?? r.bpm, r.bpm)
-      status.bpm = r.bpm
-      status.bpmExact = Math.round((r.bpmExact ?? r.bpm) * 100) / 100
-      status.bpmConfidence = r.confidence
-    })
-    bpm.on('kick', (k) => {
-      audio.libraryKicks = true
-      status.libraryKicks = true
-      tracker.kick(k.strength, k.contextTime)
-    })
-    bpm.on('statechange', ({ to }) => {
-      status.bpmState = to.status
-    })
-    audio.bpm = bpm
-    status.bpmState = 'listening'
-  } catch (err) {
-    console.warn('tempo analyzer unavailable:', err)
-    status.bpmState = 'unavailable'
   }
 }
 
@@ -705,6 +691,7 @@ function stopSource() {
     }
   }
   tracker.reset()
+  if (tempoTap) tempoTap.reset()
   prevBeat = 0
   status.bpm = 0
   status.bpmExact = 0
@@ -1089,6 +1076,7 @@ status.playSong = (id) => playSong(songs.list.find((preset) => preset.id === id)
 status.reviveGpu = reviveGpu
 status.holdScene = holdScene
 status.releaseScene = releaseScene
+status.tracker = tracker
 status.audio = audio
 status.songs = () => songs.list.map((preset) => preset.id)
 status.scenes = () => scenes.list.map((sc) => sc.id)

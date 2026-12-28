@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0909">
+<title>INKDROP — audio debug</title>
+<style>
+  :root { --bg:#0b0909; --panel:#131010; --line:#2b2424; --ink:#f3efe6; --muted:#9c938d; --accent:#e01e32; --ember:#ff4254;
+          --mono:"OpenMono Kinky", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 500 13px/1.5 var(--mono); -webkit-text-size-adjust: 100%; }
+  body { padding: 16px 16px 40px; max-width: 760px; margin: 0 auto; }
+  h1 { font: 400 26px/0.95 Impact, "Anton", "Arial Narrow", sans-serif; letter-spacing: .01em; text-transform: uppercase; color: var(--accent); margin: 4px 0 6px; }
+  h1 i { display: inline-block; width: 11px; height: 11px; background: var(--accent); border-radius: 0 50% 50% 50%; transform: rotate(45deg); margin-right: 8px; }
+  .note { color: var(--muted); font-size: 11px; margin: 0 0 14px; }
+  .line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  label { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  select, button { font: inherit; color: inherit; }
+  select { background: var(--panel); border: 1px solid var(--line); color: var(--ink); padding: 8px 8px; font-size: 12px; border-radius: 0; }
+  button { background: var(--panel); border: 1px solid var(--line); color: var(--ink); padding: 10px 12px; font-size: 11px; letter-spacing: .08em; cursor: pointer; touch-action: manipulation; border-radius: 0; }
+  button:hover { border-color: var(--accent); }
+  button.hot { background: var(--accent); color: #0b0909; border-color: var(--ink); font-weight: 700; }
+  #tests { display: grid; gap: 8px; margin-bottom: 16px; }
+  .test { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; }
+  .test small { display: block; color: var(--muted); font-size: 10px; }
+  .test .st { color: var(--muted); font-size: 10px; }
+  .test.running { border-color: var(--accent); }
+  .test.running .st { color: var(--ink); }
+  .meters { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; border: 1px solid var(--line); padding: 10px 12px; background: var(--panel); }
+  .m { display: flex; flex-direction: column; gap: 2px; }
+  .m b { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 500; }
+  .m span { color: var(--ink); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .warn { color: var(--ember) !important; }
+  .links { margin-top: 14px; font-size: 11px; color: var(--muted); }
+  .links a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--accent); }
+  #err { color: var(--ember); font-size: 11px; min-height: 16px; white-space: pre-wrap; margin-top: 8px; }
+  .kbd { color: var(--ink); }
+</style>
+</head>
+<body>
+<h1><i></i>Inkdrop — audio debug</h1>
+<p class="note">Speaker crackle on a phone? Add one layer at a time. Keep the latency hint below, then run the tests in order for 10–15 s each, listening and watching the meters. The first test that crackles is the culprit layer. Phone volume up, ringer switch irrelevant (playback session).</p>
+
+<div class="line">
+  <label for="hint">latency hint</label>
+  <select id="hint">
+    <option value="playback" selected>playback (default in the app)</option>
+    <option value="balanced">balanced</option>
+    <option value="interactive">interactive (old default)</option>
+  </select>
+  <button id="stop" class="hot">STOP</button>
+  <button id="unlock">unlock + resume</button>
+</div>
+
+<div id="tests"></div>
+
+<div class="meters">
+  <div class="m"><b>ctx state</b><span id="m-state">—</span></div>
+  <div class="m"><b>sample rate</b><span id="m-sr">—</span></div>
+  <div class="m"><b>base latency</b><span id="m-base">—</span></div>
+  <div class="m"><b>output latency</b><span id="m-out">—</span></div>
+  <div class="m"><b>clock ratio</b><span id="m-clock">—</span></div>
+  <div class="m"><b>main-thread stall</b><span id="m-stall">—</span></div>
+  <div class="m"><b>probe: silence</b><span id="m-zero">—</span></div>
+  <div class="m"><b>probe: max step</b><span id="m-step">—</span></div>
+  <div class="m"><b>probe: peak</b><span id="m-peak">—</span></div>
+  <div class="m"><b>now playing</b><span id="m-now">—</span></div>
+</div>
+<div id="err"></div>
+
+<div class="links">
+  Then the real app: <a href="./index.html">full</a> · <a href="./index.html?worklet=0">no analysis worklets</a> ·
+  <a href="./index.html?latency=interactive">interactive latency</a> — open the <span class="kbd">Stats</span> fold (FPS / fpsMin / q / base / worklet / decode) and note the numbers when it crackles.
+</div>
+
+<script type="module">
+import { createRealtimeBpmAnalyzer } from './vendor/realtime-bpm-analyzer.esm.js?v=2.7'
+
+const $ = (s) => document.querySelector(s)
+let ctx = null
+let hint = 'playback'
+let current = null
+let stopFns = []
+let probeState = { zeroMs: 0, maxStep: 0, peak: 0 }
+let probeAt = 0
+let modules = { probe: false, tap: false }
+let bufferP = null
+let clockRatio = null
+let ckPrev = null
+let stallMax = 0
+let tickPrev = performance.now()
+
+function fail(err) {
+  $('#err').textContent = String(err && err.stack || err)
+  console.error(err)
+}
+
+function ensureCtx() {
+  if (ctx) return ctx
+  const Ctx = window.AudioContext || window.webkitAudioContext
+  ctx = new Ctx({ latencyHint: hint })
+  const resuming = ctx.resume().catch(() => {})
+  try {
+    const b = ctx.createBuffer(1, 1, ctx.sampleRate)
+    const s = ctx.createBufferSource()
+    s.buffer = b
+    s.connect(ctx.destination)
+    s.start(0)
+  } catch (err) { console.warn('unlock', err) }
+  resuming.then(() => render())
+  ctx.onstatechange = () => render()
+  try { navigator.audioSession && (navigator.audioSession.type = 'playback') } catch (err) {}
+  return ctx
+}
+
+async function makeProbe() {
+  if (!modules.probe) {
+    await ctx.audioWorklet.addModule('./probe-worklet.js')
+    modules.probe = true
+  }
+  const p = new AudioWorkletNode(ctx, 'ar-probe', { numberOfInputs: 1, numberOfOutputs: 1 })
+  p.port.onmessage = (ev) => { probeState = ev.data; probeAt = performance.now() }
+  p.connect(ctx.destination)
+  return p
+}
+
+async function makeTap() {
+  if (!modules.tap) {
+    await ctx.audioWorklet.addModule('./tap-worklet.js')
+    modules.tap = true
+  }
+  try {
+    return new AudioWorkletNode(ctx, 'ar-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' })
+  } catch (err) {
+    return new AudioWorkletNode(ctx, 'ar-tap')
+  }
+}
+
+function presetBuffer() {
+  if (!bufferP) {
+    bufferP = fetch('./songs/muller.m4a').then((r) => {
+      if (!r.ok) throw new Error(r.status + ' songs/muller.m4a')
+      return r.arrayBuffer()
+    }).then((b) => ctx.decodeAudioData(b))
+  }
+  return bufferP
+}
+
+// A sine or a preset through a given set of layers. `layers`: 'raw' | 'bus' | 'tap' | 'full'
+async function startSine(layers) {
+  const probe = await makeProbe()
+  const osc = ctx.createOscillator()
+  osc.type = 'sine'
+  osc.frequency.value = 220
+  const g = ctx.createGain()
+  g.gain.value = 0.15
+  osc.start()
+  stopFns.push(() => { try { osc.stop() } catch (e) {} osc.disconnect(); g.disconnect() })
+  if (layers === 'raw') {
+    osc.connect(g).connect(probe)
+    return
+  }
+  const bus = ctx.createGain()
+  const master = ctx.createGain()
+  master.gain.value = 0.55
+  bus.connect(master).connect(probe)
+  osc.connect(g).connect(bus)
+  stopFns.push(() => { bus.disconnect(); master.disconnect() })
+  if (layers === 'bus') return
+  const tap = await makeTap()
+  const sink = ctx.createGain()
+  sink.gain.value = 0
+  bus.connect(tap).connect(sink).connect(ctx.destination)
+  stopFns.push(() => { tap.disconnect(); sink.disconnect() })
+  if (layers === 'tap') return
+  // full: + realtime-bpm-analyzer on the tap (as in the app)
+  const bpm = await createRealtimeBpmAnalyzer(ctx, { processorUrl: './vendor/realtime-bpm-processor.js' })
+  tap.connect(bpm.input)
+  stopFns.push(() => { try { tap.disconnect(bpm.input) } catch (e) {} })
+}
+
+async function startPreset(layers) {
+  const buf = await presetBuffer()
+  const probe = await makeProbe()
+  const src = ctx.createBufferSource()
+  src.buffer = buf
+  src.loop = true
+  stopFns.push(() => { try { src.stop() } catch (e) {} src.disconnect() })
+  if (layers === 'raw') {
+    src.connect(probe)
+    src.start()
+    return
+  }
+  const bus = ctx.createGain()
+  const master = ctx.createGain()
+  master.gain.value = 0.55
+  bus.connect(master).connect(probe)
+  src.connect(bus)
+  src.start()
+  stopFns.push(() => { bus.disconnect(); master.disconnect() })
+  if (layers === 'bus') return
+  const tap = await makeTap()
+  const sink = ctx.createGain()
+  sink.gain.value = 0
+  bus.connect(tap).connect(sink).connect(ctx.destination)
+  stopFns.push(() => { tap.disconnect(); sink.disconnect() })
+  if (layers === 'tap') return
+  const bpm = await createRealtimeBpmAnalyzer(ctx, { processorUrl: './vendor/realtime-bpm-processor.js' })
+  tap.connect(bpm.input)
+  stopFns.push(() => { try { tap.disconnect(bpm.input) } catch (e) {} })
+}
+
+const TESTS = [
+  { id: 'sine-raw', label: '1 · sine → speakers (raw)', sub: 'one oscillator, nothing else. If this crackles, it is the device/context, not our code.', run: () => startSine('raw') },
+  { id: 'sine-bus', label: '2 · sine through bus → master', sub: '+ two gain nodes (the app auditor path, no worklets).', run: () => startSine('bus') },
+  { id: 'sine-tap', label: '3 · sine + tap worklet', sub: '+ our AudioWorkletNode (ar-tap) on a silent branch.', run: () => startSine('tap') },
+  { id: 'sine-full', label: '4 · sine + tap + bpm analyzer', sub: '+ realtime-bpm-analyzer worklet on the tap.', run: () => startSine('full') },
+  { id: 'preset-raw', label: '5 · preset loop → speakers (raw)', sub: 'decoded m4a (Thomas Muller remix) looping, nothing else.', run: () => startPreset('raw') },
+  { id: 'preset-bus', label: '6 · preset loop through bus → master', sub: '+ the audible graph of the app.', run: () => startPreset('bus') },
+  { id: 'preset-tap', label: '7 · preset loop + tap worklet', sub: '+ ar-tap on a silent branch.', run: () => startPreset('tap') },
+  { id: 'preset-full', label: '8 · preset loop + tap + bpm analyzer', sub: 'mirror of the app audio chain, without wasm and without WebGPU.', run: () => startPreset('full') },
+]
+
+function buildTests() {
+  const host = $('#tests')
+  for (const t of TESTS) {
+    const el = document.createElement('div')
+    el.className = 'test'
+    el.dataset.id = t.id
+    const txt = document.createElement('div')
+    const b = document.createElement('b')
+    b.textContent = t.label
+    const sm = document.createElement('small')
+    sm.textContent = t.sub
+    txt.append(b, sm)
+    const btn = document.createElement('button')
+    btn.textContent = 'RUN'
+    btn.addEventListener('click', () => runTest(t))
+    el.append(txt, btn)
+    host.appendChild(el)
+  }
+  $('#m-now').textContent = '—'
+}
+
+async function runTest(t) {
+  $('#err').textContent = ''
+  ensureCtx()
+  // tear down previous graph
+  for (const fn of stopFns) { try { fn() } catch (err) { console.warn(err) } }
+  stopFns = []
+  probeState = { zeroMs: 0, maxStep: 0, peak: 0 }
+  current = t
+  document.querySelectorAll('.test').forEach((el) => el.classList.toggle('running', el.dataset.id === t.id))
+  const st = document.querySelector('.test[data-id="' + t.id + '"] .st')
+  if (st) st.textContent = 'starting…'
+  try {
+    await t.run()
+    if (st) st.textContent = 'running'
+  } catch (err) {
+    if (st) st.textContent = 'failed: ' + (err && err.message || err)
+    fail(err)
+  }
+  render()
+}
+
+$('#stop').addEventListener('click', () => {
+  for (const fn of stopFns) { try { fn() } catch (err) { console.warn(err) } }
+  stopFns = []
+  current = null
+  document.querySelectorAll('.test').forEach((el) => el.classList.remove('running'))
+  $('#m-now').textContent = '—'
+})
+$('#unlock').addEventListener('click', () => {
+  ensureCtx()
+  ctx.resume().catch(fail)
+})
+$('#hint').addEventListener('change', (e) => {
+  hint = e.target.value
+  // a new context is needed: stop, close, start fresh on the next test
+  for (const fn of stopFns) { try { fn() } catch (err) {} }
+  stopFns = []
+  current = null
+  if (ctx) { try { ctx.close() } catch (err) {} }
+  ctx = null
+  modules = { probe: false, tap: false }
+  bufferP = null
+  ckPrev = null
+  clockRatio = null
+  document.querySelectorAll('.test').forEach((el) => el.classList.remove('running'))
+  render()
+})
+
+// --- meters -----------------------------------------------------------------------------------
+function fmt(n, d = 2) { return typeof n === 'number' && isFinite(n) ? n.toFixed(d) : '—' }
+
+function render() {
+  $('#m-state').textContent = ctx ? ctx.state + (ctx.state !== 'running' ? ' — tap unlock' : '') : 'no context yet'
+  $('#m-state').className = ctx && ctx.state !== 'running' ? 'warn' : ''
+  $('#m-sr').textContent = ctx ? ctx.sampleRate + ' Hz' : '—'
+  $('#m-base').textContent = ctx && ctx.baseLatency != null ? fmt(ctx.baseLatency * 1000, 1) + ' ms' : '—'
+  $('#m-out').textContent = ctx && ctx.outputLatency != null ? fmt(ctx.outputLatency * 1000, 1) + ' ms' : '—'
+  $('#m-clock').textContent = clockRatio == null ? '—' : fmt(clockRatio, 3)
+  $('#m-clock').className = clockRatio != null && (clockRatio < 0.97 || clockRatio > 1.03) ? 'warn' : ''
+  $('#m-stall').textContent = fmt(stallMax, 0) + ' ms'
+  $('#m-stall').className = stallMax > 100 ? 'warn' : ''
+  const fresh = probeAt && performance.now() - probeAt < 1500
+  $('#m-zero').textContent = fresh ? probeState.zeroMs + ' ms' : '—'
+  $('#m-zero').className = fresh && probeState.zeroMs > 2 ? 'warn' : ''
+  $('#m-step').textContent = fresh ? fmt(probeState.maxStep, 3) : '—'
+  $('#m-peak').textContent = fresh ? fmt(probeState.peak, 3) : '—'
+  $('#m-peak').className = fresh && probeState.peak > 0 && probeState.peak < 0.02 ? 'warn' : ''
+  $('#m-now').textContent = current ? current.label : '—'
+}
+
+setInterval(() => {
+  const now = performance.now()
+  const gap = now - tickPrev
+  tickPrev = now
+  if (gap > stallMax) stallMax = gap
+  render()
+}, 50)
+
+setInterval(() => {
+  stallMax = 0
+}, 2000)
+
+setInterval(() => {
+  if (!ctx) return
+  const now = performance.now()
+  if (ckPrev) {
+    const dCt = ctx.currentTime - ckPrev.ct
+    const dW = (now - ckPrev.t) / 1000
+    clockRatio = dCt / Math.max(dW, 1e-3)
+  }
+  ckPrev = { ct: ctx.currentTime, t: now }
+}, 1000)
+
+buildTests()
+window.__dbg = { get ctx() { return ctx }, get state() { return ctx && ctx.state }, get probe() { return probeState }, get current() { return current && current.id } }
+</script>
+</body>
+</html>
