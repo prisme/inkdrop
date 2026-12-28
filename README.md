@@ -116,7 +116,7 @@ expose the state and `__ar.pump(n)` forces a frame even while paused. Verified: 
 suspended`, `audioFocusPaused true`, blocks 210→210, frames 132→132, banner empty; focus → running,
 blocks 259→320, frames 156→180, `song:muller` kept, `bpm 120`; hidden/visible same.
 
-**Stats card** (`section.stats#meta`): `fps` (window average, frame time, window minimum), `render`
+**Stats card** (`section.stats#meta`, a `<details class="fold">` closed by default — the Features panel too: red `+` turns into `−`): `fps` (window average, frame time, window minimum), `render`
 (resolution, adaptive quality, dpr, GPU), `bpm` (locked bpm + exact / conf / phase / bar), `audio`
 (context state, sample rate, base latency, “tap to resume” warning) and `tap` (worklet blocks, decode
 ms, or the worklet error). Top-right on desktop; in the flow under the wordmark on phones (visible on
@@ -169,6 +169,13 @@ overflow).
   prefetch = 3 m4a at boot (356–365 KB); `holdScene()` → frames 50→50→50, `releaseScene()` → 72→92;
   Thomas Muller tap → `storm`, running, `decodeMs 36–74`, 348 blocks, `bpm 120`; `?worklet=0` → song
   playing with `busRms 0.098`, blocks 0.
+- **light shader on phones (v2.11)**: the shader used to compute **all three modes for every pixel**
+  (`select(select(dc, sc, mode==1), fc, mode==2)`: a 9-iteration blob loop + the cracks even in
+  `drop`) — that pegged the phone GPU and starved the audio (choppy playback, worst on long tracks).
+  `inkdrop.blood` now branches with `if (params.mode == 1u) … else if (… == 2u) …` so only the active
+  mode runs. vgpu/Dawn benchmark at 780×488 (M4): drop **0.48 → 0.10 ms/frame** (×4.8), fracture
+  0.38 → 0.11, storm 0.39 → 0.35. Also: phone DPR cap **1.5** (canvas 780×488 → 585×366) and the tap
+  posts **2048-frame blocks** (half the messages/clones).
 - **glitch-free on iOS (v2.6)**: buffer clipping on the phone was hardware underruns — the
   `interactive` latency hint asks for a tiny hardware buffer (Chrome: `baseLatency` 5.3 ms, 256
   frames). The context now uses **`latencyHint: 'playback'`** (`baseLatency` 21.3 ms, 1024 frames —

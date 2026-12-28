@@ -93,12 +93,10 @@
   input[type="range"]::-moz-range-thumb { width: 9px; height: 13px; border-radius: 0; background: var(--accent); border: 1px solid var(--ink); cursor: pointer; }
   .controls .seg button { padding: 6px 10px; }
   /* Stats card (fps + audio): top-right on desktop, in the flow on phones. */
-  .stats { position: fixed; right: 22px; top: 88px; z-index: 2; width: max-content; max-width: min(420px, 70vw); display: flex; flex-direction: column; gap: 5px;
+  .stats { position: fixed; right: 22px; top: 88px; z-index: 2; width: max-content; max-width: min(420px, 70vw);
            background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px 11px; pointer-events: none;
            font: 500 10.5px/1.45 var(--mono); letter-spacing: .04em; color: var(--muted);
            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-  .stats h2 { margin: 0 0 4px; display: flex; align-items: center; gap: 8px; font: 500 10px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
-  .stats h2::before { content: ""; width: 7px; height: 7px; background: var(--accent); display: inline-block; flex: none; }
   .stats .row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; white-space: normal; }
   .stats .k { flex: none; width: 44px; font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
   .stats b { color: var(--ink); font-weight: 700; }
@@ -114,6 +112,15 @@
   details.about summary::-webkit-details-marker { display: none; }
   details.about summary::before { content: "+"; width: 10px; color: var(--accent); font-weight: 700; font-size: 12px; letter-spacing: 0; }
   details.about[open] summary::before { content: "−"; }
+  /* Collapsible sections (Stats, Features): same Blood summary, closed by default. */
+  details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 3px 0; font: 500 10px/1 var(--mono);
+                           letter-spacing: .18em; text-transform: uppercase; color: var(--muted); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary::before { content: "+"; width: 10px; color: var(--accent); font-weight: 700; font-size: 12px; letter-spacing: 0; }
+  details.fold[open] > summary::before { content: "−"; }
+  details.fold > summary:hover { color: var(--ink); }
+  details.fold > :not(summary) { margin-top: 9px; }
+  .stats .rows { display: flex; flex-direction: column; gap: 5px; }
   details.about summary:hover { color: var(--ink); }
   details.about p { margin: 9px 0 0; font: 500 10.5px/1.55 var(--mono); letter-spacing: .02em; color: var(--muted); }
   details.about p.lead { color: var(--ink); opacity: .9; }
@@ -148,6 +155,7 @@
     .hint { display: none; }
     .stats { position: static; inset: auto; width: auto; max-width: none; margin: 10px 12px 0; order: 2; pointer-events: auto; }
     .stats .row { flex-wrap: wrap; white-space: normal; }
+    details.fold > summary { min-height: 34px; padding: 6px 0; }
     details.about summary { min-height: 34px; padding: 6px 0; }
     .banner { top: calc(8px + env(safe-area-inset-top)); font-size: 12px; }
   }
@@ -192,18 +200,24 @@
 </div>
 
 <section class="stats" id="meta" aria-label="Stats">
-  <h2>Stats</h2>
-  <div class="row"><span class="k">fps</span><b id="fps">—</b><span class="v" id="fpsDetail">— ms · min —</span></div>
-  <div class="row"><span class="k">render</span><span class="v" id="res">—</span><span class="v" id="renderDetail">q — · dpr —</span><span class="v" id="gpu">webgpu…</span></div>
-  <div class="row"><span class="k">bpm</span><b id="bpm">— bpm</b><span class="v" id="bpmDetail">no lock</span></div>
-  <div class="row"><span class="k">audio</span><span class="v" id="diag">audio: —</span></div>
-  <div class="row"><span class="k">tap</span><span class="v" id="diagTap">worklet — · decode —</span></div>
+  <details class="fold">
+    <summary>Stats</summary>
+    <div class="rows">
+      <div class="row"><span class="k">fps</span><b id="fps">—</b><span class="v" id="fpsDetail">— ms · min —</span></div>
+      <div class="row"><span class="k">render</span><span class="v" id="res">—</span><span class="v" id="renderDetail">q — · dpr —</span><span class="v" id="gpu">webgpu…</span></div>
+      <div class="row"><span class="k">bpm</span><b id="bpm">— bpm</b><span class="v" id="bpmDetail">no lock</span></div>
+      <div class="row"><span class="k">audio</span><span class="v" id="diag">audio: —</span></div>
+      <div class="row"><span class="k">tap</span><span class="v" id="diagTap">worklet — · decode —</span></div>
+    </div>
+  </details>
 </section>
 
 <div class="hud bottom">
   <section class="panel" aria-label="Audio features">
-    <h2>Features · blood wasm + tempo</h2>
-    <div class="meters" id="meters"></div>
+    <details class="fold">
+      <summary>Features · blood wasm + tempo</summary>
+      <div class="meters" id="meters"></div>
+    </details>
   </section>
   <section class="panel controls" aria-label="Shader controls">
     <h2 id="sceneTitle">Inkdrop · uniform 112 B</h2>

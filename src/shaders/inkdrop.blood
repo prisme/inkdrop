@@ -195,9 +195,14 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let band = smoothstep(0.06, 0.14, sd) * (1.0 - smoothstep(0.42, 0.58, sd));
   let mote = step(0.9972 - 0.008 * treb, hc) * band * (0.40 + 0.60 * sin(tt * 5.0 + hc * 40.0)) * (0.35 + 0.65 * treb);
   let dc = vec3f(ring * 0.55 + mote * 0.25, ring * (0.50 + 0.40 * heat) + mote * 0.35, ring * ring * fade * fade * (0.25 + 0.9 * heat + 0.6 * treb));
-  let sc = storm_cov(rel, tt, bass, mid, treb, pulse, lock, bar);
-  let fc = fracture_cov(rel, tt, phase, pulse, lock, treb, heat, bar);
-  let cov = select(select(dc, sc, params.mode == 1u), fc, params.mode == 2u);
+  // Only evaluate the active mode: all three used to be computed for every pixel (a 9-iteration
+  // blob loop + the cracks even in `drop`), which pegged the phone GPU and starved audio.
+  var cov = dc;
+  if (params.mode == 1u) {
+    cov = storm_cov(rel, tt, bass, mid, treb, pulse, lock, bar);
+  } else if (params.mode == 2u) {
+    cov = fracture_cov(rel, tt, phase, pulse, lock, treb, heat, bar);
+  }
   col = lay(col, wineD, ink(cov.x * 0.5, by));
   col = lay(col, wine, ink(cov.x, ig));
   col = lay(col, red, ink(cov.y, by));

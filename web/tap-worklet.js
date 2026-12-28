@@ -1,4 +1,4 @@
-// AudioWorklet tap: forwards mono PCM blocks (1024 frames) to the main thread, where they are
+// AudioWorklet tap: forwards mono PCM blocks (2048 frames) to the main thread, where they are
 // copied into wasm memory and pushed into the Blood analyser. iOS-safe rules: the block is posted
 // as a structured clone (no transfer list — Safari worklets are picky), nothing is allocated per
 // block (two fixed typed arrays, no GC on the audio thread), empty inputs are tolerated and audio
@@ -7,7 +7,7 @@
 class ArTap extends AudioWorkletProcessor {
   constructor() {
     super()
-    this.size = 1024
+    this.size = 2048
     this.acc = new Float32Array(this.size) // accumulation buffer, audio thread
     this.send = new Float32Array(this.size) // clone source for postMessage (never retained)
     this.n = 0

@@ -381,8 +381,10 @@ function tick(now, viaTimer = false, reschedule = true, force = false) {
     const t = (now - t0) / 1000
     const dt = Math.min(Math.max(t - last, 0.001), 0.1)
     last = t
-    // dpr capped at 2 (iPhone is 3), to 1600 px wide, and scaled by the adaptive quality
-    const dpr = Math.min((window.devicePixelRatio || 1) * quality, 2, 1600 / Math.max(canvas.clientWidth, 1))
+    // dpr capped at 1.5 on phones (iPhone is 3) and 2 on desktop, 1600 px wide max, scaled by the
+    // adaptive quality — fewer pixels = less heat = fewer audio underruns on a phone.
+    const dprCap = window.innerWidth <= 760 ? 1.5 : 2
+    const dpr = Math.min((window.devicePixelRatio || 1) * quality, dprCap, 1600 / Math.max(canvas.clientWidth, 1))
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr))
     const h = Math.max(1, Math.round(canvas.clientHeight * dpr))
     if (canvas.width !== w || canvas.height !== h) {
