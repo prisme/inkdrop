@@ -10,7 +10,7 @@
 //   3. binding 0 Frame (32 B) + binding 1 Params (112 B) -> fullscreen triangle
 //
 // `window.__ar` exposes live state for inspection and automation.
-import { createRealtimeBpmAnalyzer } from './vendor/realtime-bpm-analyzer.esm.js?v=2.5'
+import { createRealtimeBpmAnalyzer } from './vendor/realtime-bpm-analyzer.esm.js?v=2.6'
 import { TempoTracker } from './tempo.js'
 
 const WASM_FEATURES = ['level', 'bass', 'mid', 'treble', 'beat', 'flux', 'centroid']
@@ -22,7 +22,7 @@ let prevBeat = 0
 
 // Bump on every deploy that changes assets: cache-busts the CDN/phone copies of manifests and
 // songs (the edge can hold a URL for a day, and a stale manifest pointed at removed files).
-const BUILD = '2.5'
+const BUILD = '2.6'
 
 const status = {
   stage: 'boot',
@@ -514,7 +514,11 @@ function ensureAudio() {
 function initAudioCore() {
   setAudioSession('playback')
   const Ctx = window.AudioContext || window.webkitAudioContext
-  const ctx = new Ctx({ latencyHint: 'interactive' })
+  // `playback` asks the OS for a bigger hardware buffer: on an iPhone the `interactive` default
+  // (a few ms) underruns as soon as the GPU is busy — that was the buffer clipping on iOS.
+  // `?latency=interactive|balanced|playback` overrides it (to A/B on a phone).
+  const latencyHint = new URLSearchParams(location.search).get('latency') || 'playback'
+  const ctx = new Ctx({ latencyHint })
   // iOS: resume + a 1-sample silent buffer synchronously inside the gesture (classic unlock).
   const resuming = ctx.resume().catch(() => {})
   try {
@@ -528,6 +532,9 @@ function initAudioCore() {
   }
   status.audioState = ctx.state
   status.audioSampleRate = ctx.sampleRate
+  status.audioLatencyHint = latencyHint
+  status.baseLatency = ctx.baseLatency ?? null
+  status.outputLatency = ctx.outputLatency ?? null
   ctx.onstatechange = () => {
     status.audioState = ctx.state
     if (audio.ctx && audio.source && ctx.state !== 'running') banner('Sound paused (' + ctx.state + ') — tap to resume')
@@ -1002,7 +1009,7 @@ status.songs = () => songs.list.map((preset) => preset.id)
 status.scenes = () => scenes.list.map((sc) => sc.id)
 status.setParam = setParam
 status.startFile = startFile
-status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, scenePaused: !!status.scenePaused, sceneHeld: !!status.sceneHeld, decodeMs: status.decodeMs, audioState: status.audioState, audioSampleRate: status.audioSampleRate, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
+status.snapshot = () => ({ stage: status.stage, scene: status.scene, song: status.song, source: status.source, quality: status.quality, scenePaused: !!status.scenePaused, sceneHeld: !!status.sceneHeld, decodeMs: status.decodeMs, audioState: status.audioState, audioSampleRate: status.audioSampleRate, audioLatencyHint: status.audioLatencyHint, baseLatency: status.baseLatency, outputLatency: status.outputLatency, workletBlocks: status.workletBlocks || 0, gpuRevives: status.gpuRevives || 0, frames: status.frames, fps: status.fps, features: { ...status.features }, values: { ...status.values }, bpm: status.bpm, bpmExact: status.bpmExact, bpmConfidence: status.bpmConfidence, bpmState: status.bpmState, error: status.error })
 // Manual frame pump: advances the loop synchronously (used by tests in headless browsers where
 // requestAnimationFrame and timers are throttled). Audio still arrives from the worklet in real time.
 status.pump = (frames = 30, dtMs = 16.7) => {

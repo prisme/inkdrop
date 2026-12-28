@@ -152,6 +152,13 @@ overflow).
   prefetch = 3 m4a at boot (356–365 KB); `holdScene()` → frames 50→50→50, `releaseScene()` → 72→92;
   Thomas Muller tap → `storm`, running, `decodeMs 36–74`, 348 blocks, `bpm 120`; `?worklet=0` → song
   playing with `busRms 0.098`, blocks 0.
+- **glitch-free on iOS (v2.6)**: buffer clipping on the phone was hardware underruns — the
+  `interactive` latency hint asks for a tiny hardware buffer (Chrome: `baseLatency` 5.3 ms, 256
+  frames). The context now uses **`latencyHint: 'playback'`** (`baseLatency` 21.3 ms, 1024 frames —
+  4× the margin; `?latency=interactive|balanced|playback` A/Bs on a phone) and the tap worklet
+  allocates **nothing per block** (two fixed Float32Arrays, structured-clone post — no GC on the
+  audio thread). `?worklet=0` rules the tap out if a click remains; `snapshot()` exposes
+  `audioLatencyHint`, `baseLatency`, `outputLatency`.
 - **phone diagnostic**: `#diag` — `audio running · 48000 Hz · worklet N blocks` (or
   `audio suspended · … · tap to resume`, `worklet failed (…)`).
 - **GPU**: dpr capped at 2, 1600 px width, adaptive quality (fps < 27 → ×0.875, climbs back above
