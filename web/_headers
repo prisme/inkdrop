@@ -17,5 +17,9 @@
 /songs/*
   Cache-Control: public, max-age=86400
 
+# the manifest itself must never stick (it names the files; /songs/* above would cache it 24 h)
+/songs/index.json
+  Cache-Control: no-cache
+
 /vendor/*
   Cache-Control: public, max-age=86400
