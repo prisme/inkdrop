@@ -15,7 +15,7 @@ Every preset is a **seamless loop** of the user's own material:
     (the track past the end) crossfaded into the head — wrapping from last sample to first is
     continuous (`a[i] = raw[n+r]·(1−g) + raw[i]·g`).
 
-Encoded to AAC 96 kbps mono with macOS afconvert (ffmpeg Homebrew is broken on this machine) —
+Encoded to AAC 96 kbps mono with macOS afconvert (no ffmpeg needed) —
 kept small on purpose: a phone decodes ~4 MB of PCM per preset while WebGPU is rendering.
 """
 import argparse
@@ -30,11 +30,12 @@ import wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "web", "songs")
-DEFAULT_TRACKS = os.path.expanduser("~/.hermes/profiles/shaders/cache/scratch/tracks")
+# Source WAVs are not shipped: decoded 16-bit mono PCM of your own tracks in ./tracks
+# (symlink it, or pass --tracks DIR / set PRESET_TRACKS).
+DEFAULT_TRACKS = os.environ.get("PRESET_TRACKS") or os.path.join(ROOT, "tracks")
 
 # (id, wav, target s, label, title, scene, mode, bpm_exact, align_to_onset)
-# order = order of the buttons. Sources live on the Sateshi disk (Desktop-MUSIC), converted to
-# 16-bit mono WAV in the scratch `tracks/` dir by the afconvert loop in the v2.15 notes.
+# order = order of the buttons.
 PRESETS = [
     # Thomas mixer: from 0:00 (the very beginning), storm — the field of red droplets from the start.
     ("muller", "muller.wav", 0.0, "Thomas Muller remix", "Dustempo — Thomas Muller remix", "inkdrop", 1, 120.02, False),
