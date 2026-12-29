@@ -26,7 +26,7 @@ Sound on 🩸 @blood_lang
 ```
 They named a programming language Blood. So I made an ink drop that listens to music.
 
-A spectral analyser written in Blood (Hann FFT 2048, 3 bands, beat/flux/centroid) compiles to wasm32 and drives one WGSL inkdrop shader — a halftone drop in Blood's red/white/black, three modes (drop · storm · fracture), a 112-byte uniform, 60 fps on an iPhone. Five Dustempo presets, beat-locked, seamless loops; zero AudioWorklets left in the audio path, because the phone cracked until they went.
+A spectral analyser written in Blood (Hann FFT 2048, 3 bands, beat/flux/centroid) compiles to wasm32 and drives one WGSL inkdrop shader — a halftone drop in Blood's red/white/black, three modes (drop · storm · fracture), a 112-byte uniform, 60 fps on an iPhone. Five presets cut from my own tracks (Dustempo, Horizon, Metaphase, Dessert), beat-locked, seamless loops; zero AudioWorklets left in the audio path, because the phone cracked until they went.
 
 Sound on 🩸
 
@@ -36,7 +36,7 @@ Code: github.com/prisme/inkdrop
 @blood_lang @kitlangton @anomalyco
 ```
 
-624 chars.
+678 chars.
 
 ## C — reply to pin under it (optional thread)
 
