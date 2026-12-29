@@ -1,5 +1,7 @@
 # X post — INKDROP (Blood demo)
 
+**Posted 2026-12-29 11:00 UTC (variant A): https://x.com/prisme/status/2137866233001455706**
+
 Format follows the recent Blood community demo posts: one-line hook → hard numbers → “Sound on” →
 Play / Code links → @blood_lang (+ thanks to @kitlangton @anomalyco). Media: `docs/x-demo.mp4`
 (15 s, 720×450, h264 + aac, sound on) — drop (Horizon) → storm (Thomas Muller remix) → fracture
