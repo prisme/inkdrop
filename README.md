@@ -114,8 +114,8 @@ hats, saw bass, pad; first click = AudioContext + gesture) — the plate comes b
 The bottom bar is ordered **About · controls · Features · Stats** (v2.17): About is its own first
 panel and is **open by default** (`<details open>`, red `−`/`+`), Features is open by default too, and
 Stats is the last block, closed (`+`) until tapped. About: a plain-language sentence first, then the
-technical detail (Blood → wasm DSP, tempo tracker, WGSL shader, 3 modes, Blood palette, bayer8/ign
-dither) — `docs/shot-order-desktop.png`, `docs/shot-order-iphone.png`.
+technical detail (Blood → wasm DSP, tempo tracker, WGSL shader, 3 modes, links to the repo and
+anomalyco/blood) — `docs/shot-order-desktop.png`, `docs/shot-order-iphone.png`.
 
 **Gain & warp sliders (v2.18)**: since v2 the `gain` / `warp` uniform lanes were carried but never read
 by the inkdrop shader (the sliders did nothing). Now `gain` (0–2) is the **ink gain**: it multiplies
@@ -271,7 +271,7 @@ Demo reel for posts: `docs/x-demo.mp4` (15 s, drop → storm → fracture, sound
 
 ## Debugging the audio on a phone
 
-**https://…workers.dev/debug.html** (also linked from the About block). It adds one layer at a time
+**https://…workers.dev/debug.html** (direct URL; no longer linked from the About block since v2.19). It adds one layer at a time
 and measures the signal objectively (a probe worklet in series on the audible path):
 
 | # | test | what it isolates |
