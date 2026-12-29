@@ -24,19 +24,20 @@ Sound on 🩸 @blood_lang
 ## B — long version (Premium-style, like the recent demos)
 
 ```
-They named a programming language Blood. So I made an ink drop that listens to music.
+An ink drop that listens to music, written in Blood.
 
-A spectral analyser written in Blood (Hann FFT 2048, 3 bands, beat/flux/centroid) compiles to wasm32 and drives one WGSL inkdrop shader — a halftone drop in Blood's red/white/black, three modes (drop · storm · fracture), a 112-byte uniform, 60 fps on an iPhone. Five presets cut from my own tracks (Dustempo, Horizon, Metaphase, Dessert), beat-locked, seamless loops; zero AudioWorklets left in the audio path, because the phone cracked until they went.
+A spectral analyser in Blood (Hann FFT 2048 → 7 features: level, bass, mid, treble, beat, flux, centroid) compiles to wasm32 and drives one WGSL shader — a halftone ink drop in red, white and black.
+
+3 modes (drop · storm · fracture) · one 112-byte uniform · gain & warp sliders · tempo locked from the same PCM · 60 fps on an iPhone
 
 Sound on 🩸
-
 Play: audio-reactive-webgpu.jeremy-saintprix.workers.dev
 Code: github.com/prisme/inkdrop
 
 @blood_lang @kitlangton @anomalyco
 ```
 
-678 chars.
+524 chars.
 
 ## C — reply to pin under it (optional thread)
 
