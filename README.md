@@ -8,12 +8,6 @@
   <a href="docs/x-demo.mp4">15-second demo video</a>
 </p>
 
-<p align="center">
-  <img alt="Blood 0.0.27" src="https://img.shields.io/badge/Blood-0.0.27-e01e32?style=flat-square">
-  <img alt="DSP: wasm32" src="https://img.shields.io/badge/DSP-wasm32-f3efe6?style=flat-square">
-  <img alt="WebGPU" src="https://img.shields.io/badge/render-WebGPU%20%C2%B7%20one%20WGSL%20shader-9c938d?style=flat-square">
-</p>
-
 # INKDROP
 
 A drop of blood-red ink hangs in the dark. It swells with the bass and throws a ring out on every
@@ -31,10 +25,6 @@ built-in loop. Desktop Chrome or Edge 113+, or Safari 26+; it runs on an iPhone 
 | drop: the drop and a wavefront per beat | storm: halftone globes, one frequency band per column |
 | ![fracture mode](docs/readme-fracture.png) | ![the app](docs/readme-app.png) |
 | fracture: cracks laid out in log-polar space, running with the beat | the app while the demo plays |
-
-<p align="center">
-  <img src="docs/readme-iphone.png" alt="INKDROP on an iPhone (390×844)" width="300">
-</p>
 
 ## What's in it
 
