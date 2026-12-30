@@ -4,9 +4,9 @@ Lock {
       name: "audio"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.24"
-      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
-      hash: "blake3:4f3f7fd646db03107a77a6c377e2aa68e42aea01eae05ee99f66c11599e8baa2"
+      ref: "refs/tags/v0.0.27"
+      commit: "635fdfc3b31d20361847ba01d5da6d3fd8193937"
+      hash: "blake3:c9d28973592a973a7e70e24f6511feea8a30735c5cfe14af477d962172d1579f"
       path: "pkg/audio"
       caps: [.Fs]
     }
@@ -14,17 +14,17 @@ Lock {
       name: "color"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
-      hash: "blake3:4e9d1afb0cf5799e6a700e3724412e211031b3ce37aa2a5ae4a3024f2fbf1aea"
+      commit: "635fdfc3b31d20361847ba01d5da6d3fd8193937"
+      hash: "blake3:d1ed38cae69bceefd571c1647327a6146c5f1c13ccf3ae5ead16b9911e5b60ff"
       path: "pkg/color"
     }
     LockedDep {
       name: "shader"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.24"
-      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
-      hash: "blake3:54d9171b746e695a66030c37ac2052ab8da9c0497d90c481022ad6a4fe1283f6"
+      ref: "refs/tags/v0.0.27"
+      commit: "635fdfc3b31d20361847ba01d5da6d3fd8193937"
+      hash: "blake3:db643495266b24bc3f996cfd8a31ef038aecd8a0f25c6b45f9e6c863b8d68eee"
       path: "pkg/shader"
       deps: ["color"]
     }

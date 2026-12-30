@@ -6,7 +6,7 @@ finale, the `beat.wasm` drum machine). The seven v1 scenes are archived in `arch
 (+ git history) — they are no longer compiled or served.
 
 Built with **[Blood](https://blood-lang.org)** — [anomalyco/blood](https://github.com/anomalyco/blood) ·
-[@blood_lang](https://x.com/blood_lang) · Blood 0.0.24. The analyser DSP, the WGSL/JSON generators, the
+[@blood_lang](https://x.com/blood_lang) · Blood 0.0.27. The analyser DSP, the WGSL/JSON generators, the
 shader source itself and the contract tests are `.blood` sources compiled to wasm32 / WGSL
 (see “Built with Blood” below).
 
@@ -250,7 +250,10 @@ overflow).
 [Blood](https://blood-lang.org) is a systems language that compiles to native code and WebAssembly
 ([github.com/anomalyco/blood](https://github.com/anomalyco/blood), [@blood_lang](https://x.com/blood_lang),
 [Kit Langton](https://x.com/kitlangton) / [Anomaly](https://x.com/anomalyco)). Version used here:
-**0.0.24** (`~/.blood/bin`). What is written in Blood in this repo:
+**0.0.27** (`~/.blood/bin`; upgraded from 0.0.24 on 2026-12-30 — `blood pkg update` moved the
+`package.lock` pins to `refs/tags/v0.0.27`, `web/dsp.wasm` rebuilt 30 440 → 40 511 o after the
+`tracks` symlink was moved out of the package, WGSL/JSON output byte-identical, vgpu 3/3). What is
+written in Blood in this repo:
 
 | `.blood` source | what it does |
 | --- | --- |
@@ -309,7 +312,7 @@ the changes). The edge can hold a URL for a day, and a stale `/songs/index.json`
 files, `dsp.wasm`, scene json, worklets, the vendor ESM) — **bump `BUILD` on every deploy that changes
 assets**; `web/_headers` also forces `no-cache` on `/songs/index.json`.
 
-## Blood 0.0.24 — what to know (v1 recap)
+## Blood 0.0.27 — what to know (v1 recap)
 
 Home-made WGSL subset: no user matrices/structs/arrays, `for` loops allowed within a shared budget of
 256 iterations/fragment, `select()` instead of `if` inside expressions, no `mod()` → `%`; prelude:

@@ -30,9 +30,10 @@ import wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "web", "songs")
-# Source WAVs are not shipped: decoded 16-bit mono PCM of your own tracks in ./tracks
-# (symlink it, or pass --tracks DIR / set PRESET_TRACKS).
-DEFAULT_TRACKS = os.environ.get("PRESET_TRACKS") or os.path.join(ROOT, "tracks")
+# Source WAVs are not shipped: decoded 16-bit mono PCM of your own tracks next to the repo in
+# ../inkdrop-tracks (symlink it, or pass --tracks DIR / set PRESET_TRACKS). Kept outside the package:
+# Blood 0.0.27 refuses to load a package that contains a symlink.
+DEFAULT_TRACKS = os.environ.get("PRESET_TRACKS") or os.path.join(os.path.dirname(ROOT), "inkdrop-tracks")
 
 # (id, wav, target s, label, title, scene, mode, bpm_exact, align_to_onset)
 # order = order of the buttons.

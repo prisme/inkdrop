@@ -1,6 +1,6 @@
 #!/bin/sh
 # Full pipeline: check + test the Blood sources, generate the shader artifacts, build the wasm
-# DSP module and smoke-test it in Node. Needs blood (0.0.24) on PATH (or in ~/.blood/bin) and
+# DSP module and smoke-test it in Node. Needs blood (0.0.27) on PATH (or in ~/.blood/bin) and
 # wasm-ld (brew install lld).
 set -eu
 cd "$(dirname "$0")"
