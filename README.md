@@ -25,8 +25,7 @@ every beat — printed dot by dot, on a 2 px halftone cell, in Blood's red / whi
 analyser written in [Blood](https://blood-lang.org) (compiled to wasm32) plus a tempo tracker feed
 **one** WGSL shader on WebGPU through a **112-byte uniform**.
 
-**▶ Play:** <https://audio-reactive-webgpu.jeremy-saintprix.workers.dev> — click the red *Play the demo*
-plate (Chrome/Edge 113+ or Safari 26+; also runs on iPhone). Source: this repo, `main`.
+**▶ Play:** <https://audio-reactive-webgpu.jeremy-saintprix.workers.dev>
 
 | | |
 | :---: | :---: |
@@ -37,7 +36,6 @@ plate (Chrome/Edge 113+ or Safari 26+; also runs on iPhone). Source: this repo, 
 
 <p align="center">
   <img src="docs/readme-iphone.png" alt="INKDROP on an iPhone (390×844)" width="300">
-  <br><sub>iPhone 390×844 · no AudioWorklet in the audio path · Mic tab hidden on iOS</sub>
 </p>
 
 ## Highlights
@@ -56,9 +54,6 @@ plate (Chrome/Edge 113+ or Safari 26+; also runs on iPhone). Source: this repo, 
   0.2–2.5), 3 colours. `gain` / `warp` sliders are live: denser/sparser dither, swirled plate.
 - **5 beat-locked presets** — 60-beat seamless loops cut on a kick, RMS-normalised: Thomas Muller
   remix · Dustempo · Horizon · Metaphase 2 · Dessert leaves, each entering the mode it looks best in.
-- **Verified, not assumed** — GPU (Dawn via vgpu) vs the Blood CPU reference: 3/3 states within
-  2/255; 4 contract tests; `blood lint` clean; 60 fps on an iPhone; iOS emulation 390×844 with no
-  horizontal scroll.
 
 ## Quick start
 
