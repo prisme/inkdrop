@@ -1,24 +1,97 @@
-# INKDROP — audio-reactive Blood → WebGPU demo (v2)
+<p align="center">
+  <img src="docs/banner.png" alt="INKDROP — an audio-reactive ink drop written in Blood" width="100%">
+</p>
 
-**v2 replaces the 7-scene library with a single piece**, *Inkdrop*: a drop of crimson ink printed dot
-by dot on black paper, in **Blood's red / white / black aesthetic** (blood-lang.org, the *Requiem*
-finale, the `beat.wasm` drum machine). The seven v1 scenes are archived in `archive/shaders/`
-(+ git history) — they are no longer compiled or served.
+<p align="center">
+  <a href="https://audio-reactive-webgpu.jeremy-saintprix.workers.dev"><b>▶ Play it in the browser</b></a>
+  &nbsp;·&nbsp;
+  <a href="docs/x-demo.mp4"><b>🎬 15-second demo video (sound on)</b></a>
+  &nbsp;·&nbsp;
+  <a href="#built-with-blood"><b>Built with Blood</b></a>
+</p>
 
-Built with **[Blood](https://blood-lang.org)** — [anomalyco/blood](https://github.com/anomalyco/blood) ·
-[@blood_lang](https://x.com/blood_lang) · Blood 0.0.27. The analyser DSP, the WGSL/JSON generators, the
-shader source itself and the contract tests are `.blood` sources compiled to wasm32 / WGSL
-(see “Built with Blood” below).
+<p align="center">
+  <img alt="Blood 0.0.27" src="https://img.shields.io/badge/Blood-0.0.27-e01e32?style=flat-square">
+  <img alt="DSP: wasm32" src="https://img.shields.io/badge/DSP-wasm32-f3efe6?style=flat-square">
+  <img alt="WebGPU · WGSL" src="https://img.shields.io/badge/render-WebGPU%20%C2%B7%20one%20WGSL%20shader-9c938d?style=flat-square">
+  <img alt="no AudioWorklets" src="https://img.shields.io/badge/audio%20path-no%20AudioWorklets-e01e32?style=flat-square">
+  <img alt="runs on an iPhone" src="https://img.shields.io/badge/runs%20on-iPhone-60%20fps-f3efe6?style=flat-square">
+</p>
 
-![Inkdrop, drop mode](docs/shot-desktop.png)
+# INKDROP
 
-| mode | what it is | shot |
-| --- | --- | --- |
-| `drop` | the drop + one wavefront per beat that breaks into stipple | `docs/shot-desktop.png` |
-| `storm` | the field of halftone globes (beat machine) turning around it | `docs/shot-storm.png` |
-| `fracture` | log-polar cracks running outward with the beat around the drop | `docs/shot-fracture.png` |
+**A drop of blood-red ink hangs in the dark, swells with the low end of the music and throws a ring on
+every beat — printed dot by dot, on a 2 px halftone cell, in Blood's red / white / black.** A spectral
+analyser written in [Blood](https://blood-lang.org) (compiled to wasm32) plus a tempo tracker feed
+**one** WGSL shader on WebGPU through a **112-byte uniform**.
 
-![iPhone](docs/shot-iphone.png)
+**▶ Play:** <https://audio-reactive-webgpu.jeremy-saintprix.workers.dev> — click the red *Play the demo*
+plate (Chrome/Edge 113+ or Safari 26+; also runs on iPhone). Source: this repo, `main`.
+
+| | |
+| :---: | :---: |
+| ![drop mode](docs/readme-drop.png) | ![storm mode](docs/readme-storm.png) |
+| **`drop`** — the drop and one wavefront per beat that breaks into stipple | **`storm`** — a field of halftone globes, each column listening to its band |
+| ![fracture mode](docs/readme-fracture.png) | ![the app](docs/readme-app.png) |
+| **`fracture`** — log-polar cracks running outward with the beat | the app: demo playing · About · controls · Features · Stats |
+
+<p align="center">
+  <img src="docs/readme-iphone.png" alt="INKDROP on an iPhone (390×844)" width="300">
+  <br><sub>iPhone 390×844 · no AudioWorklet in the audio path · Mic tab hidden on iOS</sub>
+</p>
+
+## Highlights
+
+- **Blood → wasm DSP** — Hann FFT 2048 (ring 4096, hop 1024), 3 bands, 7 features (level, bass, mid,
+  treble, beat, flux, centroid), onset cooldown (`src/dsp/analyzer.blood`), exported through
+  `ar_new / ar_push / ar_frame / ar_free` (`src/dsp/bridge.blood`).
+- **Tempo on the main thread** — `EnvelopeTempo` (onset-novelty autocorrelation, 120 BPM prior,
+  stability gate) locks the bpm in ~8 s and drives `tempo / phase / bar`. **No AudioWorklet anywhere
+  in the audio path**: a 2048-frame ScriptProcessorNode taps the bus for analysis, the sound itself
+  is never touched.
+- **One shader, three modes** — drop · storm · fracture, written as `.blood`
+  (`src/shaders/inkdrop.blood`) and generated to WGSL + JSON by `src/tools/gen.blood`. Ordered dither
+  (bayer8 / ign), 2 px print cell, straight-sRGB inks `#dc1f3a` · `#f4ede4` · `#0a0a0a`.
+- **112-byte uniform** — 10 audio lanes, `gain` (ink gain, 0–2), `mode`, `warp` (plate swirl,
+  0.2–2.5), 3 colours. `gain` / `warp` sliders are live: denser/sparser dither, swirled plate.
+- **5 beat-locked presets** — 60-beat seamless loops cut on a kick, RMS-normalised: Thomas Muller
+  remix · Dustempo · Horizon · Metaphase 2 · Dessert leaves, each entering the mode it looks best in.
+- **Verified, not assumed** — GPU (Dawn via vgpu) vs the Blood CPU reference: 3/3 states within
+  2/255; 4 contract tests; `blood lint` clean; 60 fps on an iPhone; iOS emulation 390×844 with no
+  horizontal scroll.
+
+## Quick start
+
+```sh
+./build.sh                                 # blood check + test, gen web/shaders/*, dsp.wasm, smoke test, vgpu parity
+python3 -m http.server 8791 --directory web
+# open http://127.0.0.1:8791/  (Chrome/Edge 113+ or Safari 26+ for WebGPU)
+```
+
+Click the red **“Play the demo”** plate — or a track preset, the Mic tab (desktop only), or drop an
+audio file.
+
+**Deep dive:** [Aesthetic](#the-blood-aesthetic--red--white--black) ·
+[Uniform](#uniform-contract-112-b-unchanged) · [Pipeline](#pipeline) ·
+[Getting started](#getting-started) · [iPhone / iOS](#iphone--ios-safari-26-webgpu) ·
+[Built with Blood](#built-with-blood) · [Debugging the audio](#debugging-the-audio-on-a-phone) ·
+[Live](#live--cloudflare-workers-static-assets) · [Blood 0.0.27 notes](#blood-0027--what-to-know-v1-recap) ·
+[Tree](#tree-v2) · [References](#references)
+
+---
+
+<details>
+<summary><b>What is v2 — and where are the 7 v1 scenes?</b></summary>
+
+**v2 replaces the 7-scene library with this single piece.** The seven v1 scenes are archived in
+`archive/shaders/` (+ git history) — they are no longer compiled or served. Built with
+**[Blood](https://blood-lang.org)** — [anomalyco/blood](https://github.com/anomalyco/blood) ·
+[@blood_lang](https://x.com/blood_lang) · Blood 0.0.27.
+
+</details>
+
+The rest of this file is the full engineering record: the aesthetic spec, the pipeline, the iOS audio
+history, and every verification behind the claims above.
 
 ## The Blood aesthetic — red / white / black
 
@@ -334,7 +407,8 @@ web/shaders/inkdrop.{json,wgsl}, web/shaders/index.json    (* generated by ar.ge
 web/songs/{dustempo,muller,atum}.m4a + index.json (scene inkdrop, modes 0/1/2)
 preview/contact-sheet.png     3-state sheet (silence | drop | rich)
 preview/modes-sheet.png       3-mode sheet (drop | storm | fracture)
-docs/shot-*.png                screenshots used in this README + docs/x-demo.mp4, docs/x-post.md
+docs/banner.png, readme-*.png     README banner + gallery (canvas-only frames from the live app)
+docs/shot-*.png               older screenshots + docs/x-demo.mp4, docs/x-post.md
 tools/                        vgpu (incl. vgpu_frame.mjs), analyze_track.mjs, make_song_presets.py…
 ```
 
