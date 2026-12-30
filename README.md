@@ -15,7 +15,7 @@
   <img alt="DSP: wasm32" src="https://img.shields.io/badge/DSP-wasm32-f3efe6?style=flat-square">
   <img alt="WebGPU · WGSL" src="https://img.shields.io/badge/render-WebGPU%20%C2%B7%20one%20WGSL%20shader-9c938d?style=flat-square">
   <img alt="no AudioWorklets" src="https://img.shields.io/badge/audio%20path-no%20AudioWorklets-e01e32?style=flat-square">
-  <img alt="runs on an iPhone" src="https://img.shields.io/badge/runs%20on-iPhone-60%20fps-f3efe6?style=flat-square">
+  <img alt="runs on an iPhone" src="https://img.shields.io/badge/runs%20on%20iPhone-60%20fps-f3efe6?style=flat-square">
 </p>
 
 # INKDROP
