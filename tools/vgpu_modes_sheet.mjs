@@ -1,5 +1,5 @@
-// All 15 modes on one image: 5 scenes (rows, manifest order) x 3 modes (columns), same "drop"
-// audio state and time, rendered on the GPU with vgpu (Dawn).
+// Every mode of every scene on one image: scenes (rows, manifest order) x modes (columns, up to
+// the widest scene), same "drop" audio state and time, rendered on the GPU with vgpu (Dawn).
 //
 //   node tools/vgpu_modes_sheet.mjs [--out preview/modes-sheet.png] [--shader <id>]
 //
@@ -35,7 +35,7 @@ const out = target(gpu, { size: [W, H] })
 const cellsDir = path.join(root, 'preview', 'modes')
 if (!NO_CELLS) mkdirSync(cellsDir, { recursive: true })
 
-const cols = 3
+const cols = Math.max(...manifest.map((m) => m.modes.length))
 const sheet = new PNG({ width: cols * W, height: manifest.length * H })
 let k = 0
 for (const meta of manifest) {
@@ -46,7 +46,7 @@ for (const meta of manifest) {
     entry: { fragment: 'shader_fs' },
     set: buildSet(cfg, DROP, { mode: 0, time: TIME, w: W, h: H }),
   })
-  for (let mode = 0; mode < 3; mode++) {
+  for (let mode = 0; mode < meta.modes.length; mode++) {
     fx.set(buildSet(cfg, DROP, { mode, time: TIME, w: W, h: H }))
     fx.draw(out)
     const px = Uint8Array.from(await out.color.read({ mipLevel: 0, region: 'all' }))
@@ -65,4 +65,4 @@ for (const meta of manifest) {
 gpu.dispose()
 mkdirSync(path.dirname(OUT), { recursive: true })
 writeFileSync(OUT, PNG.sync.write(sheet))
-console.log(`sheet ${path.relative(root, OUT)} ${sheet.width}x${sheet.height} (${manifest.length} scenes x 3 modes, drop state, t=${TIME})`)
+console.log(`sheet ${path.relative(root, OUT)} ${sheet.width}x${sheet.height} (${manifest.length} scenes x up to ${cols} modes, drop state, t=${TIME})`)

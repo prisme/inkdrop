@@ -1,0 +1,221 @@
+namespace ar.shaders
+
+/// ORB — the "self-lit shape unit" from terne's ORB-117/16 (cuts 05 and 02), rewritten for audio.
+/// White additive light on black, no dither: an inverse-square light field as the source of every
+/// form. Same 112-byte uniform contract as Inkdrop (10 audio monitors, gain, mode, warp, hot,
+/// cold, abyss). Modes: knot (a 3:4:5 Lissajous curve in a thin glowing tube, highlight sweeping
+/// the curve once per beat), contour (level sets of I = I0/r² on a lumpy dome; the camera dollies
+/// in on every beat and the loops shrink to a point).
+pub const ORB_WGSL: str = r#"// @shader name("ORB") tags(light, generative, audio, animated)
+// @about("White light on black: a 3:4:5 Lissajous knot whose highlight sweeps the curve on every beat, or the level sets of an inverse-square light on a breathing dome. #000000 · #ffffff · #9cc4ff")
+struct Params {
+  // @folder("Audio")
+  // @monitor label("Level")
+  level: f32,
+  // @monitor label("Bass")
+  bass: f32,
+  // @monitor label("Mid")
+  mid: f32,
+  // @monitor label("Treble")
+  treble: f32,
+  // @monitor label("Beat")
+  beat: f32,
+  // @monitor label("Flux")
+  flux: f32,
+  // @monitor label("Centroid")
+  centroid: f32,
+  // @monitor label("Tempo")
+  tempo: f32,
+  // @monitor label("Phase")
+  phase: f32,
+  // @monitor label("Bar")
+  bar: f32,
+  // @folder("Light")
+  // @range(0, 2) step(0.01) default(1) label("Gain")
+  gain: f32,
+  // @enum(knot, contour) default(knot)
+  mode: u32,
+  // @range(0.2, 2.5) step(0.01) default(1) label("Swirl")
+  warp: f32,
+  // @color default(#ffffff) label("Light")
+  hot: vec3f,
+  // @color default(#9cc4ff) label("Bloom")
+  cold: vec3f,
+  // @color default(#000000) label("Void")
+  abyss: vec3f,
+}
+
+fn rotx(p: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
+}
+
+fn roty(p: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+}
+
+// The surface the light lives on: a dome of radius sqrt(1.69) with three angular lumps; the
+// lumps breathe with the bass (lump) and turn a quarter turn per bar (turns).
+fn dome(x: vec2f, lump: f32, turns: f32) -> f32 {
+  let R2: f32 = 1.69;
+  let h0 = sqrt(max(R2 - dot(x, x), 0.0));
+  let th = atan2(x.y, x.x) + turns * TAU;
+  let lumps = 0.17 * cos(2.0 * th + 0.80) + 0.10 * cos(3.0 * th - 1.20) + 0.06 * cos(5.0 * th + 0.30);
+  return h0 * (1.0 + lumps * lump * smoothstep(0.0, 0.55, h0)) * 0.9;
+}
+
+// Mode knot: a 3:4:5 Lissajous curve drawn as a thin tube — 201 sample points, nearest segment
+// per pixel. Audio: tube width ← level, highlight sweeps the curve once per beat (phase),
+// tilt ← bass, shape breathes with mid, size with bass, glow with the beat pulse.
+// Returns (core, halo).
+fn knot_light(v: vec2f, tt: f32, hp: f32, bass: f32, mid: f32, treb: f32, level: f32, phase: f32, pulse: f32, lock: f32, energy: f32, bar: f32) -> vec2f {
+  let N: i32 = 200;
+  let ya = 0.62 + 0.22 * tt + 0.50 * bass + 0.26 * sin(bar * TAU);
+  let pi_ = 1.72 + 0.15 * tt + 0.30 * mid;
+  let amp = 0.52 + 0.07 * bass + 0.05 * mid * sin(tt * 0.9);
+  let ph = 0.50 * bass * sin(tt * 0.7);
+  // the hot spot orbits the curve once per beat
+  let ha = phase * TAU + 0.6;
+  let Lw = vec3f(0.86 * cos(ha), 0.62 * sin(ha), 1.45);
+  var dmin = 1e9;
+  var gdist = 1.0;
+  var prev = vec2f(0.0);
+  for (var i: i32 = 0; i <= N; i += 1) {
+    let t = f32(i) / f32(N) * TAU;
+    var q = vec3f(sin(3.0 * t + ph), sin(4.0 * t), sin(5.0 * t - ph)) * amp;
+    q = rotx(q, pi_);
+    q = roty(q, ya);
+    let z = q.z + 3.30;
+    let s = vec2f(0.70 * q.x / z, -q.y / z) * 2.85 + vec2f(0.039, 0.013);
+    if (i > 0) {
+      let pa = v - prev;
+      let ba = s - prev;
+      let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-7), 0.0, 1.0);
+      let dd = length(pa - ba * h);
+      if (dd < dmin) {
+        dmin = dd;
+        gdist = length(q - Lw);
+      }
+    }
+    prev = s;
+  }
+  // thin anti-aliased core, bloom, hot spot
+  let lw = (1.15 + 1.55 * level) / hp;
+  let core = clamp(1.0 - dmin / lw, 0.0, 1.0);
+  let glow = 0.78 * exp(-dmin * 900.0) + 0.30 * exp(-dmin * 110.0);
+  let I = 0.55 + 1.75 / (1.0 + gdist * gdist * 4.5);
+  let env = 0.55 + 0.50 * level + 0.55 * pulse * lock;
+  let k = (core * 0.85 * I + glow * (0.45 + 0.35 * I)) * env * 1.45;
+  let rr = length(v);
+  let skirt = exp(-dmin * hp * 0.30) * (0.20 + 0.55 * I);
+  let fog = (0.95 * skirt + 0.55 * exp(-dmin * 120.0) + 0.030 / (1.0 + rr * rr * 3.5) * (0.45 + 0.90 * energy)) * env * 1.45;
+  return vec2f(k, fog);
+}
+
+// Mode contour: iso-contours of the light distance r on the dome, painted as dashed loops around
+// the source. Audio: the camera dollies in on every beat (pulse → z small → one huge loop), then
+// the loops shrink to a point; the dolly depth follows the energy, line spacing ← treble, the
+// source drifts with the centroid, the dome's lumps breathe with the bass. Returns (core, halo).
+fn contour_light(v: vec2f, hp: f32, bass: f32, mid: f32, treb: f32, level: f32, cent: f32, pulse: f32, lock: f32, energy: f32, bar: f32) -> vec2f {
+  let drive = clamp(0.45 * level + 0.35 * mid + 0.30 * bass, 0.0, 1.0);
+  let z = 0.38 + (0.85 + 3.2 * drive) * (1.0 - 0.86 * pulse * lock);
+  let S: f32 = 7.30;
+  let c = vec2f(0.065, 0.02);
+  let sc = S / z;
+  let x = (v - c) / sc;
+  let lump = 0.85 + 0.55 * bass;
+  let turns = 0.25 * bar;
+  let P = vec3f(x, dome(x, lump, turns));
+  let Lxy = vec2f(-0.70 + 0.55 * cent, 0.06);
+  let L = vec3f(Lxy, dome(Lxy, lump, turns) + 0.11);
+  let r = length(P - L);
+  let rmin = 0.11;
+  let delta = 0.105 - 0.045 * treb;
+  let u = (r - rmin) / delta;
+  let f = abs(fract(u + 0.5) - 0.5) * delta;
+  let dpx = f * sc * hp;
+  var cov = clamp(1.55 - dpx, 0.0, 1.0);
+  // dash pattern along each loop (~6 px dashes, ~4 px gaps, in screen space)
+  let phi = atan2(x.y - Lxy.y, x.x - Lxy.x);
+  let rho = length(x - Lxy);
+  let nd = max(8.0, rho * TAU / 0.016);
+  let uu = phi / TAU * nd + floor(u) * 0.37;
+  cov = cov * (1.0 - smoothstep(0.30, 0.44, abs(fract(uu) - 0.5)));
+  let I = 0.55 / (r * r * r + 0.035);
+  // the source itself: hot core + cross flare, at its screen position
+  let sL = Lxy * sc + c;
+  let dg = v - sL;
+  let rr = length(dg) * z / S;
+  var glow = 0.30 * exp(-rr * rr * 900.0) / (0.35 + rr * rr * 0.6);
+  glow = glow + 0.016 / (1.0 + rr * rr * 60.0);
+  glow = glow + 0.05 * exp(-abs(dg.y) * 420.0) * exp(-abs(dg.x) * 4.0);
+  glow = glow + 0.06 * exp(-abs(dg.x) * 500.0) * exp(-abs(dg.y) * 5.0);
+  let env = 0.35 + 0.65 * pulse * lock + 0.35 * energy;
+  let lines = cov * I * 1.25;
+  let skirt = exp(-dpx * 0.42) * I * 0.55;
+  return vec2f((lines * 1.15 + glow * 0.45) * env * 2.5, (lines * 0.50 + skirt + glow) * env * 2.5);
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let t = frame.time;
+  let res = frame.resolution;
+  let mn = min(res.x, res.y);
+  // light space: v is ±1 across the short side (same frame as the ORB-117 study stills)
+  let p = vec2f((px.x - 0.5 * res.x) / mn, (0.5 * res.y - px.y) / mn);
+  let hp = 0.5 * res.y;
+  let v = p * 2.0;
+
+  let bass = clamp(params.bass, 0.0, 1.0);
+  let mid = clamp(params.mid, 0.0, 1.0);
+  let treb = clamp(params.treble, 0.0, 1.0);
+  let level = clamp(params.level, 0.0, 1.0);
+  let tempo = clamp(params.tempo, 0.0, 1.0);
+  let phase = clamp(params.phase, 0.0, 1.0);
+  let bar = clamp(params.bar, 0.0, 1.0);
+  let cent = clamp(params.centroid, 0.0, 1.0);
+  let lock = smoothstep(0.0, 0.06, tempo);
+  let drive = 1.0 + (tempo - 0.5) * 0.9 * lock;
+  let pulse = pow(0.5 + 0.5 * cos(phase * TAU), 4.0);
+  let energy = 0.30 * bass + 0.34 * mid + 0.20 * treb + 0.16 * level;
+  let tt = t * drive;
+  let gain = clamp(params.gain, 0.0, 2.0);
+  let warp = clamp(params.warp, 0.2, 2.5);
+  // swirl slider: shear that grows with the radius (warp 1 → untouched)
+  let swirl = (warp - 1.0) * 1.6 * clamp(length(p), 0.0, 0.9);
+  let vw = rot2(p, swirl) * 2.0;
+
+  // Only the active mode runs (a branch, not a select: both modes are heavy).
+  var core = 0.0;
+  var halo = 0.0;
+  if (params.mode == 0u) {
+    let a = knot_light(vw, tt, hp, bass, mid, treb, level, phase, pulse, lock, energy, bar);
+    core = a.x;
+    halo = a.y;
+  } else {
+    let a = contour_light(vw, hp, bass, mid, treb, level, cent, pulse, lock, energy, bar);
+    core = a.x;
+    halo = a.y;
+  }
+
+  // spark dust (treble): sparse twinkling points on a v-space lattice
+  let dc = 0.016;
+  let gi = floor(v / dc);
+  let hd = hash12(gi + 7.3);
+  let h2 = hash22(gi + 1.7);
+  let dd = length(v - (gi + 0.5 + (h2 - 0.5) * 0.7) * dc) * hp;
+  let sp = step(0.9968 - 0.014 * treb, hd) * (0.40 + 0.60 * sin(tt * (1.5 + hd * 5.0) + hd * 40.0)) * exp(-dd * dd * 0.8);
+  halo = halo + sp * (0.18 + 0.55 * treb);
+
+  // filmic roll-off, additive light over the void, 8-bit dither against banding
+  let c0 = 1.0 - exp(-max(core, 0.0) * 1.15 * gain);
+  let c1 = 1.0 - exp(-max(halo, 0.0) * 1.15 * gain);
+  var col = params.abyss;
+  col = col + params.cold * (c1 * 0.62);
+  col = col + params.hot * c0;
+  col = col + vec3f((hash12(px + 0.5) - 0.5) / 255.0);
+  return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+"#

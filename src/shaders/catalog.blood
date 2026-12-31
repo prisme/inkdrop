@@ -1,14 +1,16 @@
 namespace ar.shaders
 
-/// v2 — the library is replaced by a single piece, INKDROP (BLOOD ink-on-paper aesthetic).
-/// Same uniform contract as before: the 10 audio monitors, then gain, mode (3 options), warp,
-/// hot, cold, abyss — 112 bytes. The seven v1 scenes live in archive/shaders/ + git history.
-pub fn count() -> u64 { 1 }
+/// v2.1 — INKDROP (ink on paper) + ORB (white light on black, from terne's ORB-117/16, cuts 05
+/// and 02). Every scene shares the same uniform contract: the 10 audio monitors (7 from the Blood
+/// wasm + tempo/phase/bar from the host), then gain, mode (2+ options), warp, hot, cold, abyss —
+/// 112 bytes. `src/tools/contract_tests.blood` enforces it. The seven v1 scenes live in
+/// archive/shaders/ + git history.
+pub fn count() -> u64 { 2 }
 
 pub fn id_at(i: u64) -> str {
-    if i == 0 { "inkdrop" } else { "inkdrop" }
+    if i == 0 { "inkdrop" } else { "orb" }
 }
 
 pub fn source(id: str) -> str {
-    INKDROP_WGSL
+    if id == "orb" { ORB_WGSL } else { INKDROP_WGSL }
 }

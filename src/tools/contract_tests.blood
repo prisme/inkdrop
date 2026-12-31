@@ -1,7 +1,7 @@
 /// Contract tests for the whole scene library (ar.shaders): every scene must load in the
 /// CPU-interpretable subset, expose the same 112-byte uniform contract (10 audio monitors + gain,
-/// mode, warp, hot, cold, abyss with 3 mode options), render in all three modes, and react to
-/// tempo, phase and bar.
+/// mode with 2+ options, warp, hot, cold, abyss), render in every mode, and react to tempo,
+/// phase and bar.
 namespace ar.contract_tests
 
 const DROP: [f32; 10] = [0.86, 0.92, 0.58, 0.28, 0.9, 0.45, 0.42, 0.51, 0.18, 0.05]
@@ -32,7 +32,7 @@ fn contract_ok(id: str) -> bool {
         .Some(k) => k
         .None => 0
     }
-    if schema.params()[mi].options.len() != 3 { return false }
+    if schema.params()[mi].options.len() < 2 { return false }
     let cfg = shader.runtime_config(sh, shader.default_values(schema), 0.0, true)
     cfg.contains("\"key\":\"level\",\"type\":\"f32\",\"offset\":0}")
         && cfg.contains("\"key\":\"centroid\",\"type\":\"f32\",\"offset\":24}")
@@ -80,8 +80,18 @@ fn luma_spread(img: [u8]) -> f64 {
     std.f64.sqrt(acc / px.to_f64())
 }
 
-test "inkdrop: loads in the CPU reference with the 112-byte contract" {
-    assert ar.shaders.count() == 1
+fn mode_count(id: str) -> u64 {
+    let .Some(sh) = load_opt(id) else { return 0 }
+    let schema = sh.schema()
+    let mi: u64 = match schema.find("mode") {
+        .Some(k) => k
+        .None => 0
+    }
+    schema.params()[mi].options.len()
+}
+
+test "library: loads in the CPU reference with the 112-byte contract" {
+    assert ar.shaders.count() == 2
     for si in 0..ar.shaders.count() {
         let id = ar.shaders.id_at(si)
         assert load_opt(id).is_some()
@@ -89,19 +99,20 @@ test "inkdrop: loads in the CPU reference with the 112-byte contract" {
     }
 }
 
-test "library: every scene renders in silence, reacts to the drop and separates its three modes" {
+test "library: every scene renders in silence, reacts to the drop and separates its modes" {
     for si in 0..ar.shaders.count() {
         let id = ar.shaders.id_at(si)
         let silence = render_id(id, [0.0; 10], 0u32, 64, 64)
         let drop = render_id(id, DROP, 0u32, 64, 64)
-        let m1 = render_id(id, DROP, 1u32, 64, 64)
-        let m2 = render_id(id, DROP, 2u32, 64, 64)
         assert silence.len() == 64 * 64 * 4
         assert luma_spread(silence) > 0.004
         assert drop != silence
-        assert m1 != drop
-        assert m2 != drop
-        assert m1 != m2
+        let nm = mode_count(id)
+        assert nm >= 2
+        for m in 1..nm {
+            let mm = render_id(id, DROP, m.to_u32(), 64, 64)
+            assert mm != drop
+        }
     }
 }
 

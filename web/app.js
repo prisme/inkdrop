@@ -25,7 +25,7 @@ let lastTempoAt = 0
 
 // Bump on every deploy that changes assets: cache-busts the CDN/phone copies of manifests and
 // songs (the edge can hold a URL for a day, and a stale manifest pointed at removed files).
-const BUILD = '2.8'
+const BUILD = '2.9'
 
 const status = {
   stage: 'boot',
@@ -90,6 +90,17 @@ let paramsBytes = null
 let paramsView = null
 let cfg = null
 const scenes = { list: [], current: null }
+// Per-scene prose in the About / hint blocks (the manifest carries name, about and mode labels).
+const SCENE_COPY = {
+  inkdrop: {
+    lead: 'A drop of blood-red ink hangs in the dark, swells with the low end of the music and throws a ring on every beat, printed dot by dot like a screen print.',
+    hint: 'Halftone ink drop (SDF + bayer8/ign) on #0a0a0a paper, Blood palette #dc1f3a · #f4ede4: one wavefront per beat that breaks into stipple, halo never over the silhouette. Modes: drop · storm · fracture.',
+  },
+  orb: {
+    lead: 'White light on black: a 3:4:5 Lissajous knot glowing in a thin tube, or the level sets of an inverse-square light on a breathing dome.',
+    hint: 'Additive light, no dither (filmic roll-off + 8-bit dither). knot: highlight sweeps the curve once per beat, tube width ← level, tilt ← bass, shape ← mid, dust ← treble. contour: the camera dollies in on every beat, spacing ← treble, source ← centroid, lumps ← bass. Modes: knot · contour.',
+  },
+}
 const songs = { list: [], current: null }
 
 const frame = new Float32Array(8)
@@ -268,6 +279,12 @@ async function loadScene(id) {
   $('#gain').value = cfg.values.gain ?? 1
   $('#warp').value = cfg.values.warp ?? 1
   $('#sceneTitle').textContent = meta.name + ' · uniform ' + cfg.size + ' B'
+  const copy = SCENE_COPY[meta.id]
+  if (copy) {
+    if ($('#lead')) $('#lead').textContent = copy.lead
+    if ($('#hint')) $('#hint').textContent = copy.hint
+    if ($('.mark .chip')) $('.mark .chip').textContent = meta.name
+  }
   for (const b of document.querySelectorAll('#scenes button')) b.setAttribute('aria-pressed', String(b.dataset.scene === meta.id))
 }
 

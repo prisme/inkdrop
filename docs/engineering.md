@@ -138,9 +138,42 @@ first one leaked (only the last cleanup was kept). Verified: 3 taps during a 400
 → 1 start (`song:muller`, `startedSources: 1`); `__ar.startedSources` is in `snapshot()`.
 
 Tools: `blood run ar.gen.main` (WGSL + 3 CPU states), `node tools/vgpu_render.mjs [--write]` (Dawn
-GPU vs CPU reference), `node tools/vgpu_modes_sheet.mjs` (3-mode sheet), `node tools/vgpu_frame.mjs
+GPU vs CPU reference), `node tools/vgpu_modes_sheet.mjs` (every mode of every scene),
+`node tools/vgpu_orb_sheet.mjs` (ORB: 2 modes × 4 audio states), `node tools/vgpu_frame.mjs
 inkdrop 1 0.8 out.png` (one frame at a given phase), `npm run songs` (beat-aligned 60-beat seamless loops, AAC 96 kbps mono ~340–366 KB, RMS-normalised),
 `npm run deploy`.
+
+## ORB — cuts 05 and 02 of ORB-117/16, rewritten for audio (v2.21)
+
+A second scene, `src/shaders/orb.blood` (`ORB_WGSL`, `@shader name("ORB")`), transposes two cuts of
+terne's reel ORB-117/16 (teardown + the 5-cut WebGPU study in `~/Projects/orb117`): white additive
+light on black, no dither, same 112-byte uniform, same prelude. Two modes (`@enum(knot, contour)`):
+
+| mode | form | audio |
+| --- | --- | --- |
+| `knot` | 3:4:5 Lissajous curve in a thin tube — 201 samples, nearest segment per pixel (201 of the 256 loop iterations) | highlight orbits the curve once per beat (`phase`), tube width ← `level`, tilt/yaw ← `bass`, pitch & shape ← `mid`, glow envelope ← `level` + beat pulse, dust specks ← `treble` |
+| `contour` | level sets of `I = I0/r²` on a lumpy dome, dashes around the source (`z` dolly, `delta` spacing) | the camera dollies in on every beat (`pulse` → `z` small → one huge loop, then it pulls back), depth ← energy, spacing ← `treble`, source x ← `centroid`, lumps ← `bass`, quarter turn per `bar` |
+
+Colours: `hot #ffffff` (Light), `cold #9cc4ff` (Bloom, tints the halo skirt), `abyss #000000`; filmic
+roll-off `1 - exp(-1.15·gain·core)` per light channel, additive over the void, +1/255 hash dither
+against banding. `gain` scales both light channels (0–2), `warp` = radius-shear swirl (1 = untouched).
+
+Contract: the library tests now assert **2+ mode options** instead of exactly 3
+(`contract_tests.blood` loops `0..mode_count(id)` and asserts every mode differs from mode 0); the
+16-param layout, 112 B size, offset strings, `animated` tag (an `@shader` without `animated` fails
+`schema.animated()`), tempo/phase/bar reactions and determinism checks are unchanged — `blood test`:
+13/13, 54 s. Generator: `blood run ar.gen.main` now takes **4 min 30** (the 201-iteration loop on the
+CPU interpreter, 3 states of 360×224 per scene); ORB's previews are
+`preview/cpu/orb-{silence,drop,rich}.png`. vgpu parity (`tools/vgpu_render.mjs`): orb silence / drop /
+rich max |Δ| 1/255. `tools/vgpu_modes_sheet.mjs` is mode-count driven (`cols = max(mode count)`).
+
+Look tuning loop that worked: edit the Blood const and the generated `web/shaders/orb.wgsl` with the
+same replacement (assert it occurs once in both), render `node tools/vgpu_orb_sheet.mjs` (2 modes × 4
+states: silence, beat, mid, drop — portrait 324×576 cells), iterate, then regenerate and confirm `cmp`
+says the generated WGSL is byte-identical to the tuned file (it was, apart from the `animated` tag).
+`tools/vgpu_orb_docs.mjs` writes the README stills `docs/readme-orb-{knot,contour}.png`.
+UI: per-scene prose lives in `SCENE_COPY` in `web/app.js` (lead paragraph, hint line, wordmark chip);
+the scene tab, mode labels and `sceneTitle` come from the manifest. Not yet tested on a physical iPhone.
 
 ## iPhone / iOS (Safari 26+, WebGPU)
 
@@ -245,7 +278,8 @@ written in Blood in this repo:
 | `src/dsp/bridge.blood` | the `ar_new / ar_push / ar_frame` ABI the browser calls |
 | `src/dsp/analyzer_tests.blood` | DSP unit tests (`blood test`) |
 | `src/shaders/inkdrop.blood` | the source of the WGSL fragment shader (3 modes, dither, inks) |
-| `src/shaders/catalog.blood` | the 1-scene catalog served as JSON |
+| `src/shaders/orb.blood` | the light unit (2 modes: knot, contour; additive light, no dither) |
+| `src/shaders/catalog.blood` | the 2-scene catalog served as JSON |
 | `src/tools/gen.blood` | generates `web/shaders/*.wgsl` + `.json` + the 3 CPU reference PNG states |
 | `src/tools/contract_tests.blood` | 4 contract tests (uniform layout, sRGB, WGSL markers, determinism) |
 | `src/tools/probe.blood` | wasm probe used by `wasm_smoke` |
@@ -309,18 +343,20 @@ Blood: no `let mut`, `mut` at the call site, no imports, `@export` + `ffi: Ffi {
 
 ```
 src/shaders/inkdrop.blood     the piece: INKDROP_WGSL (@shader, 16 params, 3 modes)
-src/shaders/catalog.blood     count() = 1, id_at(0) = "inkdrop", source() = INKDROP_WGSL
+src/shaders/orb.blood         the light unit: ORB_WGSL (@shader, 16 params, 2 modes: knot, contour)
+src/shaders/catalog.blood     count() = 2, id_at: inkdrop | orb, source() if-chain
 src/dsp/, src/tools/          DSP + tests (unchanged from v1)
 archive/shaders/              the 7 v1 scenes (no longer compiled; v1 listening notes are kept local)
 web/                          index.html (Blood HUD, English), debug.html + probe-worklet.js (audio debug),
                               app.js, tempo.js, tap-worklet.js + vendor/ (debug.html only)
-web/shaders/inkdrop.{json,wgsl}, web/shaders/index.json    (* generated by ar.gen.main)
+web/shaders/{inkdrop,orb}.{json,wgsl}, web/shaders/index.json    (* generated by ar.gen.main)
 web/songs/{dustempo,muller,atum}.m4a + index.json (scene inkdrop, modes 0/1/2)
 preview/contact-sheet.png     3-state sheet (silence | drop | rich)
-preview/modes-sheet.png       3-mode sheet (drop | storm | fracture)
+preview/modes-sheet.png       every mode of every scene (inkdrop 3, orb 2)
 docs/banner.png, readme-*.png     README banner + gallery (canvas-only frames from the live app)
+docs/readme-orb-{knot,contour}.png  ORB stills (tools/vgpu_orb_docs.mjs)
 docs/shot-*.png               older screenshots + docs/x-demo.mp4, docs/x-post.md
-tools/                        vgpu (incl. vgpu_frame.mjs), analyze_track.mjs, make_song_presets.py…
+tools/                        vgpu (incl. vgpu_frame.mjs, vgpu_orb_sheet.mjs), analyze_track.mjs, make_song_presets.py…
 ```
 
 ## Versioning (git)

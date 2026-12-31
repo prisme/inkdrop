@@ -14,7 +14,7 @@ A drop of blood-red ink hangs in the dark. It swells with the bass and throws a 
 beat, all printed dot by dot on a two-pixel grid.
 
 It's an audio-reactive WebGPU demo. A spectral analyser written in [Blood](https://blood-lang.org)
-compiles to wasm32 and feeds one WGSL shader through a 112-byte uniform.
+compiles to wasm32 and feeds its WGSL shaders through one 112-byte uniform.
 
 Play: <https://audio-reactive-webgpu.jeremy-saintprix.workers.dev>. Click the red plate to start the
 built-in loop. Desktop Chrome or Edge 113+, or Safari 26+; it runs on an iPhone too.
@@ -44,6 +44,19 @@ which swirls the plate around the drop.
 Five presets ship with it, each a 60-beat loop cut on a kick: Thomas Muller remix and Dustempo for
 storm, Horizon for drop, Metaphase 2 and Dessert leaves for fracture. Picking one also sets the mode.
 
+A second scene, **ORB** (`src/shaders/orb.blood`), is the "self-lit shape unit" of terne's
+ORB-117/16 (cuts 05 and 02) rewritten for audio: white additive light on black, no dither, the same
+112-byte uniform. Two modes: *knot* — a 3:4:5 Lissajous curve in a thin glowing tube whose highlight
+sweeps the curve once per beat (tube width ← level, tilt ← bass, shape ← mid, dust ← treble) — and
+*contour* — the level sets of an inverse-square light `I = I0/r²` on a lumpy dome, the camera
+dollying in on every beat so the dashed loops shrink to a point (spacing ← treble, source drifts
+with the centroid, the dome's lumps breathe with the bass). Pick it with the scene tab.
+
+| | | |
+| :---: | :---: |
+| ![ORB knot](docs/readme-orb-knot.png) | ![ORB contour](docs/readme-orb-contour.png) |
+| ORB · knot: the Lissajous 3:4:5 tube, highlight at the beat | ORB · contour: level sets of I = I0/r² on the dome |
+
 ## Running it
 
 ```sh
@@ -61,12 +74,13 @@ desktop only; I removed it on iOS. The File tab takes any audio file.
 
 ## Written in Blood
 
-Eight `.blood` files:
+Nine `.blood` files:
 
 - `src/dsp/analyzer.blood`: FFT, bands, features, onset cooldown
 - `src/dsp/bridge.blood`: the `ar_*` ABI the browser calls
 - `src/dsp/analyzer_tests.blood`: tests for the analyser
-- `src/shaders/inkdrop.blood`: the shader
+- `src/shaders/inkdrop.blood`: the ink drop shader (drop, storm, fracture)
+- `src/shaders/orb.blood`: the light unit (knot, contour)
 - `src/shaders/catalog.blood`: scene list
 - `src/tools/gen.blood`: WGSL and JSON generator
 - `src/tools/contract_tests.blood`: contract tests
