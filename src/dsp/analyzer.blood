@@ -16,8 +16,8 @@ pub const FEATURES: [str; 7] = ["level", "bass", "mid", "treble", "beat", "flux"
 /// Extended ("deep") spectral feature names, written by `analyze_ext` / the wasm export
 /// `ar_frame_ext` after the seven core lanes. Kept separate from FEATURES so the INKDROP
 /// shader contract (7 audio lanes) stays untouched; hny2027 uses these extra lanes on top.
-pub const DEEP_FEATURES: [str; 13] = ["level", "bass", "mid", "treble", "beat", "flux", "centroid", "sub", "lowmid", "presence", "air", "snap", "flat"]
-pub const DEEP_COUNT: u64 = 13
+pub const DEEP_FEATURES: [str; 14] = ["level", "bass", "mid", "treble", "beat", "flux", "centroid", "sub", "lowmid", "presence", "air", "snap", "flat", "voice"]
+pub const DEEP_COUNT: u64 = 14
 
 /// Deep band edges (Hz) and high-band onset detector ("snap": hats / snare transients).
 pub const SUB_LO: f32 = 30.0
@@ -32,6 +32,11 @@ pub const SNAP_COOLDOWN: f32 = 0.09
 pub const SNAP_RATIO: f32 = 1.6
 pub const SNAP_MARGIN: f32 = 0.01
 pub const SNAP_AVG_TAU: f32 = 0.30
+/// Vocal band (formants / lead voice): 300-3400 Hz, slower release than the other features.
+pub const VOICE_LO: f32 = 300.0
+pub const VOICE_HI: f32 = 3400.0
+pub const VOICE_ATTACK: f32 = 0.05
+pub const VOICE_RELEASE: f32 = 0.28
 
 /// Tempo features written by the host after the seven spectral ones (not by the wasm):
 /// tempo = (bpm - 60) / 120 clamped to 0..1 (0 = no tempo locked), beat phase 0..1 (0 on a beat),
@@ -99,6 +104,7 @@ pub struct Analyzer {
     snap_avg: f32,
     snap_cd: f32,
     flat: f32,
+    voice: f32,
 }
 
 pub fn Analyzer.new(sample_rate: f32) -> Analyzer {
@@ -129,6 +135,7 @@ pub fn Analyzer.new(sample_rate: f32) -> Analyzer {
         snap_avg: 0.0
         snap_cd: 0.0
         flat: 0.0
+        voice: 0.0
     }
 }
 
@@ -164,6 +171,7 @@ pub fn Analyzer.reset(mut a: Analyzer) {
     a.snap_avg = 0.0
     a.snap_cd = 0.0
     a.flat = 0.0
+    a.voice = 0.0
     for i in 0..a.prev_mag.len() { a.prev_mag[i] = 0.0 }
 }
 
@@ -174,7 +182,7 @@ pub const FEATURE_COUNT: u64 = 7
 /// `dt` is the elapsed time in seconds since the previous call (clamped to 0.002..0.1).
 pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     if out.len() < FEATURE_COUNT { return 0 }
-    let tmp: [f32; 13] = [0.0; 13]
+    let tmp: [f32; 14] = [0.0; 14]
     let n = Analyzer.analyze_ext(mut a, dt, mut tmp)
     if n < FEATURE_COUNT { return 0 }
     for i in 0..FEATURE_COUNT { out[i] = tmp[i] }
@@ -183,7 +191,8 @@ pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
 
 /// Deep analysis: the seven core features plus sub (30-90 Hz), lowmid (220-600), presence
 /// (1.8-5 kHz), air (9-16 kHz), snap (high-band onset envelope, 4 kHz+, for hats / snare) and
-/// flat (spectral flatness: 0 tonal .. 1 noisy). Writes up to `min(out.len(), 13)` lanes and
+/// flat (spectral flatness: 0 tonal .. 1 noisy) and voice (300-3400 Hz band, slow release).
+/// Writes up to `min(out.len(), 14)` lanes and
 /// returns how many were written (0 if fewer than the 7 core lanes fit).
 pub fn Analyzer.analyze_ext(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     let n = FFT_N
@@ -211,6 +220,7 @@ pub fn Analyzer.analyze_ext(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     let lowmid_p: f32 = 0.0
     let pres_p: f32 = 0.0
     let air_p: f32 = 0.0
+    let voice_p: f32 = 0.0
     let log_sum: f32 = 0.0
     let bins: f32 = 0.0
     for k in 1..half {
@@ -240,6 +250,7 @@ pub fn Analyzer.analyze_ext(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
         if f >= BASS_HI && f < LOWMID_HI { lowmid_p += amp * amp }
         if f >= MID_HI && f < PRES_HI { pres_p += amp * amp }
         if f >= AIR_LO && f < AIR_HI { air_p += amp * amp }
+        if f >= VOICE_LO && f < VOICE_HI { voice_p += amp * amp }
     }
     for k in 1..half { a.prev_mag[k] = a.mag[k] }
     let rms = std.f32.sqrt(rms_sum / n.to_f32())
@@ -252,6 +263,7 @@ pub fn Analyzer.analyze_ext(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     let lowmid_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(lowmid_p) + 1e-9))
     let pres_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(pres_p) + 1e-9))
     let air_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(air_p) + 1e-9))
+    let voice_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(voice_p) + 1e-9))
     let flux_t = std.num.clamp(flux_num / (sum_all + 0.05), 0.0, 1.0)
     let low_t = std.num.clamp(low_flux / (sum_all + 0.05), 0.0, 1.0)
     let high_t = std.num.clamp(high_flux / (sum_all + 0.05), 0.0, 1.0)
@@ -277,6 +289,9 @@ pub fn Analyzer.analyze_ext(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     a.presence = stick(a.presence, pres_t, dtc)
     a.air = stick(a.air, air_t, dtc)
     a.flat = stick(a.flat, flat_t, dtc)
+    // voix : attaque rapide, retombée lente (un orbe qui suit la voix ne doit pas sautiller)
+    let vk = if voice_t > a.voice { 1.0 - std.f32.exp(-dtc / VOICE_ATTACK) } else { 1.0 - std.f32.exp(-dtc / VOICE_RELEASE) }
+    a.voice += (voice_t - a.voice) * vk
     let trig = low_t > a.low_avg * ONSET_RATIO + ONSET_MARGIN && rms > GATE_RMS && a.cooldown <= 0.0
     if trig {
         a.beat = 1.0
@@ -311,5 +326,6 @@ pub fn Analyzer.analyze_ext(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     if count > 10 { out[10] = a.air }
     if count > 11 { out[11] = a.snap }
     if count > 12 { out[12] = a.flat }
+    if count > 13 { out[13] = a.voice }
     count
 }
