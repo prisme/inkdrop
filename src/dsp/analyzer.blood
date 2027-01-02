@@ -13,6 +13,26 @@ pub const RING_N: u64 = 4096
 /// Audio feature names, in the exact order the shader's `Params` declares its first seven fields.
 pub const FEATURES: [str; 7] = ["level", "bass", "mid", "treble", "beat", "flux", "centroid"]
 
+/// Extended ("deep") spectral feature names, written by `analyze_ext` / the wasm export
+/// `ar_frame_ext` after the seven core lanes. Kept separate from FEATURES so the INKDROP
+/// shader contract (7 audio lanes) stays untouched; hny2027 uses these extra lanes on top.
+pub const DEEP_FEATURES: [str; 13] = ["level", "bass", "mid", "treble", "beat", "flux", "centroid", "sub", "lowmid", "presence", "air", "snap", "flat"]
+pub const DEEP_COUNT: u64 = 13
+
+/// Deep band edges (Hz) and high-band onset detector ("snap": hats / snare transients).
+pub const SUB_LO: f32 = 30.0
+pub const SUB_HI: f32 = 90.0
+pub const LOWMID_HI: f32 = 600.0
+pub const PRES_HI: f32 = 5000.0
+pub const AIR_LO: f32 = 9000.0
+pub const AIR_HI: f32 = 16000.0
+pub const SNAP_LO: f32 = 4000.0
+pub const SNAP_TAU: f32 = 0.07
+pub const SNAP_COOLDOWN: f32 = 0.09
+pub const SNAP_RATIO: f32 = 1.6
+pub const SNAP_MARGIN: f32 = 0.01
+pub const SNAP_AVG_TAU: f32 = 0.30
+
 /// Tempo features written by the host after the seven spectral ones (not by the wasm):
 /// tempo = (bpm - 60) / 120 clamped to 0..1 (0 = no tempo locked), beat phase 0..1 (0 on a beat),
 /// bar phase 0..1 (4/4). See `web/tempo.js`.
@@ -71,6 +91,14 @@ pub struct Analyzer {
     centroid: f32,
     low_avg: f32,
     cooldown: f32,
+    sub: f32,
+    lowmid: f32,
+    presence: f32,
+    air: f32,
+    snap: f32,
+    snap_avg: f32,
+    snap_cd: f32,
+    flat: f32,
 }
 
 pub fn Analyzer.new(sample_rate: f32) -> Analyzer {
@@ -93,6 +121,14 @@ pub fn Analyzer.new(sample_rate: f32) -> Analyzer {
         centroid: 0.0
         low_avg: 0.0
         cooldown: 0.0
+        sub: 0.0
+        lowmid: 0.0
+        presence: 0.0
+        air: 0.0
+        snap: 0.0
+        snap_avg: 0.0
+        snap_cd: 0.0
+        flat: 0.0
     }
 }
 
@@ -120,15 +156,36 @@ pub fn Analyzer.reset(mut a: Analyzer) {
     a.centroid = 0.0
     a.low_avg = 0.0
     a.cooldown = 0.0
+    a.sub = 0.0
+    a.lowmid = 0.0
+    a.presence = 0.0
+    a.air = 0.0
+    a.snap = 0.0
+    a.snap_avg = 0.0
+    a.snap_cd = 0.0
+    a.flat = 0.0
     for i in 0..a.prev_mag.len() { a.prev_mag[i] = 0.0 }
 }
 
 /// Number of features `analyze` writes. `out.len()` must be at least this.
 pub const FEATURE_COUNT: u64 = 7
 
-/// Analyse the newest `FFT_N` samples and write the seven features into `out[0..7]`.
+/// Analyse the newest `FFT_N` samples and write the seven core features into `out[0..7]`.
 /// `dt` is the elapsed time in seconds since the previous call (clamped to 0.002..0.1).
 pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
+    if out.len() < FEATURE_COUNT { return 0 }
+    let tmp: [f32; 13] = [0.0; 13]
+    let n = Analyzer.analyze_ext(mut a, dt, mut tmp)
+    if n < FEATURE_COUNT { return 0 }
+    for i in 0..FEATURE_COUNT { out[i] = tmp[i] }
+    FEATURE_COUNT
+}
+
+/// Deep analysis: the seven core features plus sub (30-90 Hz), lowmid (220-600), presence
+/// (1.8-5 kHz), air (9-16 kHz), snap (high-band onset envelope, 4 kHz+, for hats / snare) and
+/// flat (spectral flatness: 0 tonal .. 1 noisy). Writes up to `min(out.len(), 13)` lanes and
+/// returns how many were written (0 if fewer than the 7 core lanes fit).
+pub fn Analyzer.analyze_ext(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     let n = FFT_N
     let half = n / 2
     let hz_per_bin = a.sample_rate / n.to_f32()
@@ -145,10 +202,17 @@ pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     let sum_all: f32 = 0.0
     let flux_num: f32 = 0.0
     let low_flux: f32 = 0.0
+    let high_flux: f32 = 0.0
     let cent_num: f32 = 0.0
     let bass_p: f32 = 0.0
     let mid_p: f32 = 0.0
     let treble_p: f32 = 0.0
+    let sub_p: f32 = 0.0
+    let lowmid_p: f32 = 0.0
+    let pres_p: f32 = 0.0
+    let air_p: f32 = 0.0
+    let log_sum: f32 = 0.0
+    let bins: f32 = 0.0
     for k in 1..half {
         let re = a.re[k]
         let im = a.im[k]
@@ -157,10 +221,13 @@ pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
         let f = k.to_f32() * hz_per_bin
         sum_all += amp
         cent_num += f * amp
+        log_sum += std.f32.log10(amp + 1e-6) * 2.302585093
+        bins += 1.0
         let d = amp - a.prev_mag[k]
         if d > 0.0 {
             flux_num += d
             if f < BASS_HI { low_flux += d }
+            if f >= SNAP_LO { high_flux += d }
         }
         if f >= BASS_HI && f < MID_HI {
             mid_p += amp * amp
@@ -169,6 +236,10 @@ pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
         } else if f >= BASS_LO && f < BASS_HI {
             bass_p += amp * amp
         }
+        if f >= SUB_LO && f < SUB_HI { sub_p += amp * amp }
+        if f >= BASS_HI && f < LOWMID_HI { lowmid_p += amp * amp }
+        if f >= MID_HI && f < PRES_HI { pres_p += amp * amp }
+        if f >= AIR_LO && f < AIR_HI { air_p += amp * amp }
     }
     for k in 1..half { a.prev_mag[k] = a.mag[k] }
     let rms = std.f32.sqrt(rms_sum / n.to_f32())
@@ -177,12 +248,23 @@ pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     let bass_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(bass_p) + 1e-9))
     let mid_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(mid_p) + 1e-9))
     let treble_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(treble_p) + 1e-9))
+    let sub_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(sub_p) + 1e-9))
+    let lowmid_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(lowmid_p) + 1e-9))
+    let pres_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(pres_p) + 1e-9))
+    let air_t = db_norm(20.0 * std.f32.log10(std.f32.sqrt(air_p) + 1e-9))
     let flux_t = std.num.clamp(flux_num / (sum_all + 0.05), 0.0, 1.0)
     let low_t = std.num.clamp(low_flux / (sum_all + 0.05), 0.0, 1.0)
+    let high_t = std.num.clamp(high_flux / (sum_all + 0.05), 0.0, 1.0)
     let cent_t: f32 = 0.0
     if sum_all > 1e-5 {
         let centroid_hz = cent_num / sum_all
         cent_t = std.num.clamp(std.f32.log2(1.0 + centroid_hz / 80.0) / std.f32.log2(1.0 + 9000.0 / 80.0), 0.0, 1.0)
+    }
+    let flat_t: f32 = 0.0
+    if sum_all > 1e-5 && bins > 0.0 {
+        let geo = std.f32.exp(log_sum / bins)
+        let arith = sum_all / bins
+        flat_t = std.num.clamp(geo / (arith + 1e-9), 0.0, 1.0)
     }
     a.level = stick(a.level, level_t, dtc)
     a.bass = stick(a.bass, bass_t, dtc)
@@ -190,6 +272,11 @@ pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     a.treble = stick(a.treble, treble_t, dtc)
     a.flux = stick(a.flux, flux_t, dtc)
     a.centroid = stick(a.centroid, cent_t, dtc)
+    a.sub = stick(a.sub, sub_t, dtc)
+    a.lowmid = stick(a.lowmid, lowmid_t, dtc)
+    a.presence = stick(a.presence, pres_t, dtc)
+    a.air = stick(a.air, air_t, dtc)
+    a.flat = stick(a.flat, flat_t, dtc)
     let trig = low_t > a.low_avg * ONSET_RATIO + ONSET_MARGIN && rms > GATE_RMS && a.cooldown <= 0.0
     if trig {
         a.beat = 1.0
@@ -199,7 +286,18 @@ pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     }
     a.cooldown -= dtc
     a.low_avg += (low_t - a.low_avg) * std.num.clamp(dtc / LOW_AVG_TAU, 0.0, 1.0)
-    if out.len() < FEATURE_COUNT { return 0 }
+    let snap_trig = high_t > a.snap_avg * SNAP_RATIO + SNAP_MARGIN && rms > GATE_RMS && a.snap_cd <= 0.0
+    if snap_trig {
+        a.snap = 1.0
+        a.snap_cd = SNAP_COOLDOWN
+    } else {
+        a.snap *= std.f32.exp(-dtc / SNAP_TAU)
+    }
+    a.snap_cd -= dtc
+    a.snap_avg += (high_t - a.snap_avg) * std.num.clamp(dtc / SNAP_AVG_TAU, 0.0, 1.0)
+    let want = out.len()
+    let count = if want < DEEP_COUNT { want } else { DEEP_COUNT }
+    if count < FEATURE_COUNT { return 0 }
     out[0] = a.level
     out[1] = a.bass
     out[2] = a.mid
@@ -207,5 +305,11 @@ pub fn Analyzer.analyze(mut a: Analyzer, dt: f32, mut out: [f32]) -> u64 {
     out[4] = a.beat
     out[5] = a.flux
     out[6] = a.centroid
-    FEATURE_COUNT
+    if count > 7 { out[7] = a.sub }
+    if count > 8 { out[8] = a.lowmid }
+    if count > 9 { out[9] = a.presence }
+    if count > 10 { out[10] = a.air }
+    if count > 11 { out[11] = a.snap }
+    if count > 12 { out[12] = a.flat }
+    count
 }

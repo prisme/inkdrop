@@ -26,6 +26,16 @@ pub fn ar_frame(handle: u64, dt: f32, mut out: [f32]) -> u32 {
     ar.dsp.Analyzer.analyze(mut a, dt, mut out).to_u32()
 }
 
+/// Deep analysis: same as `ar_frame` but writes every extended lane (13 features):
+/// level, bass, mid, treble, beat, flux, centroid, sub, lowmid, presence, air, snap, flat.
+/// Returns the number written (0 on unknown handle / too-small `out`). `ar_frame` stays at 7.
+@export("ar_frame_ext")
+pub fn ar_frame_ext(handle: u64, dt: f32, mut out: [f32]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<ar.dsp.Analyzer>(handle) else { return 0u32 }
+    defer { std.hot.box_put<ar.dsp.Analyzer>(handle, move a) }
+    ar.dsp.Analyzer.analyze_ext(mut a, dt, mut out).to_u32()
+}
+
 /// Clear the ring and every smoothed feature (used when the audio source stops).
 @export("ar_reset")
 pub fn ar_reset(handle: u64) -> u32 {
@@ -50,6 +60,7 @@ pub fn ar_root(flag: u32) -> u32 {
         let _ = ar_push(a, z)
         let o: [f32; 8] = [0.0; 8]
         let _ = ar_frame(a, 0.016, mut o)
+        let _ = ar_frame_ext(a, 0.016, mut o)
         let _ = ar_reset(a)
         let _ = ar_free(a)
         return 1u32
